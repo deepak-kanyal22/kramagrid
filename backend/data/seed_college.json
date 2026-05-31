@@ -1,0 +1,1349 @@
+{
+  "college": "Sunrise Institute of Technology",
+  "semester": "Odd Semester 2025-26",
+  "grid": {
+    "days": [
+      "Mon",
+      "Tue",
+      "Wed",
+      "Thu",
+      "Fri",
+      "Sat"
+    ],
+    "periods_per_day": 8,
+    "lunch_after": 4,
+    "period_labels": [
+      "09:00-09:50",
+      "09:50-10:40",
+      "10:40-11:30",
+      "11:30-12:20",
+      "13:10-14:00",
+      "14:00-14:50",
+      "14:50-15:40",
+      "15:40-16:30"
+    ],
+    "lunch_label": "12:20-13:10"
+  },
+  "rooms": [
+    {
+      "id": "C-101",
+      "name": "Classroom 101",
+      "kind": "classroom",
+      "capacity": 70,
+      "tags": []
+    },
+    {
+      "id": "C-102",
+      "name": "Classroom 102",
+      "kind": "classroom",
+      "capacity": 70,
+      "tags": []
+    },
+    {
+      "id": "C-103",
+      "name": "Classroom 103",
+      "kind": "classroom",
+      "capacity": 70,
+      "tags": []
+    },
+    {
+      "id": "C-104",
+      "name": "Classroom 104",
+      "kind": "classroom",
+      "capacity": 70,
+      "tags": []
+    },
+    {
+      "id": "C-105",
+      "name": "Classroom 105",
+      "kind": "classroom",
+      "capacity": 60,
+      "tags": []
+    },
+    {
+      "id": "C-106",
+      "name": "Classroom 106",
+      "kind": "classroom",
+      "capacity": 60,
+      "tags": []
+    },
+    {
+      "id": "C-107",
+      "name": "Classroom 107",
+      "kind": "classroom",
+      "capacity": 60,
+      "tags": []
+    },
+    {
+      "id": "C-108",
+      "name": "Classroom 108",
+      "kind": "classroom",
+      "capacity": 60,
+      "tags": []
+    },
+    {
+      "id": "L-101",
+      "name": "Computer Lab 101",
+      "kind": "lab",
+      "capacity": 36,
+      "tags": [
+        "computer"
+      ]
+    },
+    {
+      "id": "L-102",
+      "name": "Computer Lab 102",
+      "kind": "lab",
+      "capacity": 36,
+      "tags": [
+        "computer"
+      ]
+    },
+    {
+      "id": "L-103",
+      "name": "Computer Lab 103",
+      "kind": "lab",
+      "capacity": 36,
+      "tags": [
+        "computer"
+      ]
+    },
+    {
+      "id": "L-104",
+      "name": "Electronics Lab 104",
+      "kind": "lab",
+      "capacity": 36,
+      "tags": [
+        "electronics"
+      ]
+    },
+    {
+      "id": "L-105",
+      "name": "Electronics Lab 105",
+      "kind": "lab",
+      "capacity": 36,
+      "tags": [
+        "electronics"
+      ]
+    },
+    {
+      "id": "L-106",
+      "name": "Electronics Lab 106",
+      "kind": "lab",
+      "capacity": 36,
+      "tags": [
+        "electronics"
+      ]
+    }
+  ],
+  "faculty": [
+    {
+      "id": "F01",
+      "name": "Dr. Anil Sharma",
+      "department": "CSE",
+      "max_per_week": 18,
+      "max_per_day": 4,
+      "unavailable": [],
+      "tags": [
+        "DBMS",
+        "Databases"
+      ]
+    },
+    {
+      "id": "F02",
+      "name": "Prof. Meera Iyer",
+      "department": "CSE",
+      "max_per_week": 18,
+      "max_per_day": 4,
+      "unavailable": [],
+      "tags": [
+        "Operating Systems"
+      ]
+    },
+    {
+      "id": "F03",
+      "name": "Dr. Rajesh Verma",
+      "department": "CSE",
+      "max_per_week": 16,
+      "max_per_day": 4,
+      "unavailable": [],
+      "tags": [
+        "DSA",
+        "Algorithms"
+      ]
+    },
+    {
+      "id": "F04",
+      "name": "Prof. Kavita Nair",
+      "department": "CSE",
+      "max_per_week": 18,
+      "max_per_day": 4,
+      "unavailable": [],
+      "tags": [
+        "DBMS"
+      ]
+    },
+    {
+      "id": "F05",
+      "name": "Dr. Suresh Patil",
+      "department": "CSE",
+      "max_per_week": 18,
+      "max_per_day": 4,
+      "unavailable": [],
+      "tags": [
+        "Operating Systems"
+      ]
+    },
+    {
+      "id": "F06",
+      "name": "Prof. Neha Gupta",
+      "department": "CSE",
+      "max_per_week": 18,
+      "max_per_day": 4,
+      "unavailable": [],
+      "tags": [
+        "Web",
+        "Full Stack"
+      ]
+    },
+    {
+      "id": "F07",
+      "name": "Dr. Vikram Rao",
+      "department": "CSE",
+      "max_per_week": 18,
+      "max_per_day": 4,
+      "unavailable": [
+        {
+          "day": "Fri",
+          "period": 5
+        },
+        {
+          "day": "Fri",
+          "period": 6
+        },
+        {
+          "day": "Fri",
+          "period": 7
+        },
+        {
+          "day": "Fri",
+          "period": 8
+        }
+      ],
+      "tags": [
+        "Machine Learning",
+        "AI"
+      ]
+    },
+    {
+      "id": "F08",
+      "name": "Prof. Anjali Singh",
+      "department": "CSE",
+      "max_per_week": 18,
+      "max_per_day": 4,
+      "unavailable": [],
+      "tags": [
+        "Compilers"
+      ]
+    },
+    {
+      "id": "F09",
+      "name": "Ms. Shalini Yadav",
+      "department": "CSE",
+      "max_per_week": 16,
+      "max_per_day": 4,
+      "unavailable": [],
+      "tags": [
+        "Software Engineering"
+      ]
+    },
+    {
+      "id": "F10",
+      "name": "Mr. Akash Dubey",
+      "department": "CSE",
+      "max_per_week": 16,
+      "max_per_day": 4,
+      "unavailable": [],
+      "tags": [
+        "Web",
+        "JavaScript"
+      ]
+    },
+    {
+      "id": "F11",
+      "name": "Dr. Pooja Mehta",
+      "department": "ECE",
+      "max_per_week": 18,
+      "max_per_day": 4,
+      "unavailable": [],
+      "tags": [
+        "Digital Electronics"
+      ]
+    },
+    {
+      "id": "F12",
+      "name": "Prof. Arun Joshi",
+      "department": "ECE",
+      "max_per_week": 18,
+      "max_per_day": 4,
+      "unavailable": [],
+      "tags": [
+        "Digital Electronics"
+      ]
+    },
+    {
+      "id": "F13",
+      "name": "Dr. Sneha Kulkarni",
+      "department": "ECE",
+      "max_per_week": 18,
+      "max_per_day": 4,
+      "unavailable": [],
+      "tags": [
+        "Signals",
+        "DSP"
+      ]
+    },
+    {
+      "id": "F14",
+      "name": "Prof. Manoj Tiwari",
+      "department": "ECE",
+      "max_per_week": 18,
+      "max_per_day": 4,
+      "unavailable": [],
+      "tags": [
+        "Signals"
+      ]
+    },
+    {
+      "id": "F15",
+      "name": "Ms. Ritu Bansal",
+      "department": "ECE",
+      "max_per_week": 16,
+      "max_per_day": 4,
+      "unavailable": [
+        {
+          "day": "Sat",
+          "period": 1
+        },
+        {
+          "day": "Sat",
+          "period": 2
+        },
+        {
+          "day": "Sat",
+          "period": 3
+        },
+        {
+          "day": "Sat",
+          "period": 4
+        },
+        {
+          "day": "Sat",
+          "period": 5
+        },
+        {
+          "day": "Sat",
+          "period": 6
+        },
+        {
+          "day": "Sat",
+          "period": 7
+        },
+        {
+          "day": "Sat",
+          "period": 8
+        }
+      ],
+      "tags": [
+        "Microprocessors"
+      ]
+    },
+    {
+      "id": "F16",
+      "name": "Mr. Farhan Khan",
+      "department": "ECE",
+      "max_per_week": 16,
+      "max_per_day": 4,
+      "unavailable": [],
+      "tags": [
+        "Microprocessors"
+      ]
+    },
+    {
+      "id": "F17",
+      "name": "Dr. Harish Chandra",
+      "department": "Mathematics",
+      "max_per_week": 16,
+      "max_per_day": 4,
+      "unavailable": [],
+      "tags": [
+        "Mathematics"
+      ]
+    },
+    {
+      "id": "F18",
+      "name": "Prof. Lata Deshmukh",
+      "department": "Mathematics",
+      "max_per_week": 16,
+      "max_per_day": 4,
+      "unavailable": [],
+      "tags": [
+        "Mathematics"
+      ]
+    },
+    {
+      "id": "F19",
+      "name": "Dr. Sameer Athavale",
+      "department": "Mathematics",
+      "max_per_week": 16,
+      "max_per_day": 4,
+      "unavailable": [],
+      "tags": [
+        "AI",
+        "Mathematics"
+      ]
+    },
+    {
+      "id": "F20",
+      "name": "Prof. Divya Menon",
+      "department": "Mathematics",
+      "max_per_week": 16,
+      "max_per_day": 4,
+      "unavailable": [],
+      "tags": [
+        "Ethics",
+        "Computing"
+      ]
+    },
+    {
+      "id": "F21",
+      "name": "Prof. Priya Kapoor",
+      "department": "Humanities",
+      "max_per_week": 16,
+      "max_per_day": 4,
+      "unavailable": [],
+      "tags": [
+        "Communication"
+      ]
+    },
+    {
+      "id": "F22",
+      "name": "Dr. S. Venkatesh",
+      "department": "Humanities",
+      "max_per_week": 16,
+      "max_per_day": 4,
+      "unavailable": [
+        {
+          "day": "Mon",
+          "period": 1
+        },
+        {
+          "day": "Mon",
+          "period": 2
+        }
+      ],
+      "tags": [
+        "Indian Knowledge Systems",
+        "Philosophy"
+      ]
+    },
+    {
+      "id": "F23",
+      "name": "Prof. Nandini Rao",
+      "department": "Humanities",
+      "max_per_week": 16,
+      "max_per_day": 4,
+      "unavailable": [],
+      "tags": [
+        "Environment"
+      ]
+    },
+    {
+      "id": "F24",
+      "name": "Dr. Imran Sheikh",
+      "department": "Management",
+      "max_per_week": 16,
+      "max_per_day": 4,
+      "unavailable": [],
+      "tags": [
+        "Entrepreneurship"
+      ]
+    }
+  ],
+  "divisions": [
+    {
+      "id": "CSE-3A",
+      "name": "CSE 3rd Semester \u2014 Section A",
+      "department": "CSE",
+      "year": 2,
+      "size": 60,
+      "batches": [
+        {
+          "id": "A",
+          "size": 30
+        },
+        {
+          "id": "B",
+          "size": 30
+        }
+      ]
+    },
+    {
+      "id": "CSE-3B",
+      "name": "CSE 3rd Semester \u2014 Section B",
+      "department": "CSE",
+      "year": 2,
+      "size": 60,
+      "batches": [
+        {
+          "id": "A",
+          "size": 30
+        },
+        {
+          "id": "B",
+          "size": 30
+        }
+      ]
+    },
+    {
+      "id": "CSE-5A",
+      "name": "CSE 5th Semester \u2014 Section A",
+      "department": "CSE",
+      "year": 3,
+      "size": 56,
+      "batches": [
+        {
+          "id": "A",
+          "size": 28
+        },
+        {
+          "id": "B",
+          "size": 28
+        }
+      ]
+    },
+    {
+      "id": "CSE-5B",
+      "name": "CSE 5th Semester \u2014 Section B",
+      "department": "CSE",
+      "year": 3,
+      "size": 56,
+      "batches": [
+        {
+          "id": "A",
+          "size": 28
+        },
+        {
+          "id": "B",
+          "size": 28
+        }
+      ]
+    },
+    {
+      "id": "ECE-3A",
+      "name": "ECE 3rd Semester \u2014 Section A",
+      "department": "ECE",
+      "year": 2,
+      "size": 52,
+      "batches": [
+        {
+          "id": "A",
+          "size": 26
+        },
+        {
+          "id": "B",
+          "size": 26
+        }
+      ]
+    },
+    {
+      "id": "ECE-3B",
+      "name": "ECE 3rd Semester \u2014 Section B",
+      "department": "ECE",
+      "year": 2,
+      "size": 52,
+      "batches": [
+        {
+          "id": "A",
+          "size": 26
+        },
+        {
+          "id": "B",
+          "size": 26
+        }
+      ]
+    }
+  ],
+  "courses": [
+    {
+      "id": "CSE-3A-DBMS-LEC",
+      "subject": "Database Management Systems",
+      "division_id": "CSE-3A",
+      "faculty_id": "F01",
+      "kind": "lecture",
+      "duration": 1,
+      "sessions_per_week": 3,
+      "batch": null,
+      "room_kind": "classroom",
+      "room_tag": null
+    },
+    {
+      "id": "CSE-3A-DBMS-LAB-A",
+      "subject": "Database Management Systems (Lab)",
+      "division_id": "CSE-3A",
+      "faculty_id": "F01",
+      "kind": "lab",
+      "duration": 2,
+      "sessions_per_week": 1,
+      "batch": "A",
+      "room_kind": "lab",
+      "room_tag": "computer"
+    },
+    {
+      "id": "CSE-3A-DBMS-LAB-B",
+      "subject": "Database Management Systems (Lab)",
+      "division_id": "CSE-3A",
+      "faculty_id": "F01",
+      "kind": "lab",
+      "duration": 2,
+      "sessions_per_week": 1,
+      "batch": "B",
+      "room_kind": "lab",
+      "room_tag": "computer"
+    },
+    {
+      "id": "CSE-3A-OS-LEC",
+      "subject": "Operating Systems",
+      "division_id": "CSE-3A",
+      "faculty_id": "F02",
+      "kind": "lecture",
+      "duration": 1,
+      "sessions_per_week": 3,
+      "batch": null,
+      "room_kind": "classroom",
+      "room_tag": null
+    },
+    {
+      "id": "CSE-3A-OS-LAB-A",
+      "subject": "Operating Systems (Lab)",
+      "division_id": "CSE-3A",
+      "faculty_id": "F02",
+      "kind": "lab",
+      "duration": 2,
+      "sessions_per_week": 1,
+      "batch": "A",
+      "room_kind": "lab",
+      "room_tag": "computer"
+    },
+    {
+      "id": "CSE-3A-OS-LAB-B",
+      "subject": "Operating Systems (Lab)",
+      "division_id": "CSE-3A",
+      "faculty_id": "F02",
+      "kind": "lab",
+      "duration": 2,
+      "sessions_per_week": 1,
+      "batch": "B",
+      "room_kind": "lab",
+      "room_tag": "computer"
+    },
+    {
+      "id": "CSE-3A-DSA-LEC",
+      "subject": "Data Structures & Algorithms",
+      "division_id": "CSE-3A",
+      "faculty_id": "F03",
+      "kind": "lecture",
+      "duration": 1,
+      "sessions_per_week": 3,
+      "batch": null,
+      "room_kind": "classroom",
+      "room_tag": null
+    },
+    {
+      "id": "CSE-3A-DM-LEC",
+      "subject": "Discrete Mathematics",
+      "division_id": "CSE-3A",
+      "faculty_id": "F17",
+      "kind": "lecture",
+      "duration": 1,
+      "sessions_per_week": 3,
+      "batch": null,
+      "room_kind": "classroom",
+      "room_tag": null
+    },
+    {
+      "id": "CSE-3B-DBMS-LEC",
+      "subject": "Database Management Systems",
+      "division_id": "CSE-3B",
+      "faculty_id": "F04",
+      "kind": "lecture",
+      "duration": 1,
+      "sessions_per_week": 3,
+      "batch": null,
+      "room_kind": "classroom",
+      "room_tag": null
+    },
+    {
+      "id": "CSE-3B-DBMS-LAB-A",
+      "subject": "Database Management Systems (Lab)",
+      "division_id": "CSE-3B",
+      "faculty_id": "F04",
+      "kind": "lab",
+      "duration": 2,
+      "sessions_per_week": 1,
+      "batch": "A",
+      "room_kind": "lab",
+      "room_tag": "computer"
+    },
+    {
+      "id": "CSE-3B-DBMS-LAB-B",
+      "subject": "Database Management Systems (Lab)",
+      "division_id": "CSE-3B",
+      "faculty_id": "F04",
+      "kind": "lab",
+      "duration": 2,
+      "sessions_per_week": 1,
+      "batch": "B",
+      "room_kind": "lab",
+      "room_tag": "computer"
+    },
+    {
+      "id": "CSE-3B-OS-LEC",
+      "subject": "Operating Systems",
+      "division_id": "CSE-3B",
+      "faculty_id": "F05",
+      "kind": "lecture",
+      "duration": 1,
+      "sessions_per_week": 3,
+      "batch": null,
+      "room_kind": "classroom",
+      "room_tag": null
+    },
+    {
+      "id": "CSE-3B-OS-LAB-A",
+      "subject": "Operating Systems (Lab)",
+      "division_id": "CSE-3B",
+      "faculty_id": "F05",
+      "kind": "lab",
+      "duration": 2,
+      "sessions_per_week": 1,
+      "batch": "A",
+      "room_kind": "lab",
+      "room_tag": "computer"
+    },
+    {
+      "id": "CSE-3B-OS-LAB-B",
+      "subject": "Operating Systems (Lab)",
+      "division_id": "CSE-3B",
+      "faculty_id": "F05",
+      "kind": "lab",
+      "duration": 2,
+      "sessions_per_week": 1,
+      "batch": "B",
+      "room_kind": "lab",
+      "room_tag": "computer"
+    },
+    {
+      "id": "CSE-3B-DSA-LEC",
+      "subject": "Data Structures & Algorithms",
+      "division_id": "CSE-3B",
+      "faculty_id": "F03",
+      "kind": "lecture",
+      "duration": 1,
+      "sessions_per_week": 3,
+      "batch": null,
+      "room_kind": "classroom",
+      "room_tag": null
+    },
+    {
+      "id": "CSE-3B-DM-LEC",
+      "subject": "Discrete Mathematics",
+      "division_id": "CSE-3B",
+      "faculty_id": "F18",
+      "kind": "lecture",
+      "duration": 1,
+      "sessions_per_week": 3,
+      "batch": null,
+      "room_kind": "classroom",
+      "room_tag": null
+    },
+    {
+      "id": "CSE-5A-ML-LEC",
+      "subject": "Machine Learning",
+      "division_id": "CSE-5A",
+      "faculty_id": "F07",
+      "kind": "lecture",
+      "duration": 1,
+      "sessions_per_week": 3,
+      "batch": null,
+      "room_kind": "classroom",
+      "room_tag": null
+    },
+    {
+      "id": "CSE-5A-ML-LAB-A",
+      "subject": "Machine Learning (Lab)",
+      "division_id": "CSE-5A",
+      "faculty_id": "F07",
+      "kind": "lab",
+      "duration": 2,
+      "sessions_per_week": 1,
+      "batch": "A",
+      "room_kind": "lab",
+      "room_tag": "computer"
+    },
+    {
+      "id": "CSE-5A-ML-LAB-B",
+      "subject": "Machine Learning (Lab)",
+      "division_id": "CSE-5A",
+      "faculty_id": "F07",
+      "kind": "lab",
+      "duration": 2,
+      "sessions_per_week": 1,
+      "batch": "B",
+      "room_kind": "lab",
+      "room_tag": "computer"
+    },
+    {
+      "id": "CSE-5A-CD-LEC",
+      "subject": "Compiler Design",
+      "division_id": "CSE-5A",
+      "faculty_id": "F08",
+      "kind": "lecture",
+      "duration": 1,
+      "sessions_per_week": 3,
+      "batch": null,
+      "room_kind": "classroom",
+      "room_tag": null
+    },
+    {
+      "id": "CSE-5A-CD-LAB-A",
+      "subject": "Compiler Design (Lab)",
+      "division_id": "CSE-5A",
+      "faculty_id": "F08",
+      "kind": "lab",
+      "duration": 2,
+      "sessions_per_week": 1,
+      "batch": "A",
+      "room_kind": "lab",
+      "room_tag": "computer"
+    },
+    {
+      "id": "CSE-5A-CD-LAB-B",
+      "subject": "Compiler Design (Lab)",
+      "division_id": "CSE-5A",
+      "faculty_id": "F08",
+      "kind": "lab",
+      "duration": 2,
+      "sessions_per_week": 1,
+      "batch": "B",
+      "room_kind": "lab",
+      "room_tag": "computer"
+    },
+    {
+      "id": "CSE-5A-WEB-LEC",
+      "subject": "Web Technologies",
+      "division_id": "CSE-5A",
+      "faculty_id": "F06",
+      "kind": "lecture",
+      "duration": 1,
+      "sessions_per_week": 2,
+      "batch": null,
+      "room_kind": "classroom",
+      "room_tag": null
+    },
+    {
+      "id": "CSE-5A-WEB-LAB-A",
+      "subject": "Web Technologies (Lab)",
+      "division_id": "CSE-5A",
+      "faculty_id": "F06",
+      "kind": "lab",
+      "duration": 2,
+      "sessions_per_week": 1,
+      "batch": "A",
+      "room_kind": "lab",
+      "room_tag": "computer"
+    },
+    {
+      "id": "CSE-5A-WEB-LAB-B",
+      "subject": "Web Technologies (Lab)",
+      "division_id": "CSE-5A",
+      "faculty_id": "F06",
+      "kind": "lab",
+      "duration": 2,
+      "sessions_per_week": 1,
+      "batch": "B",
+      "room_kind": "lab",
+      "room_tag": "computer"
+    },
+    {
+      "id": "CSE-5A-SE-LEC",
+      "subject": "Software Engineering",
+      "division_id": "CSE-5A",
+      "faculty_id": "F09",
+      "kind": "lecture",
+      "duration": 1,
+      "sessions_per_week": 3,
+      "batch": null,
+      "room_kind": "classroom",
+      "room_tag": null
+    },
+    {
+      "id": "CSE-5B-ML-LEC",
+      "subject": "Machine Learning",
+      "division_id": "CSE-5B",
+      "faculty_id": "F07",
+      "kind": "lecture",
+      "duration": 1,
+      "sessions_per_week": 3,
+      "batch": null,
+      "room_kind": "classroom",
+      "room_tag": null
+    },
+    {
+      "id": "CSE-5B-ML-LAB-A",
+      "subject": "Machine Learning (Lab)",
+      "division_id": "CSE-5B",
+      "faculty_id": "F07",
+      "kind": "lab",
+      "duration": 2,
+      "sessions_per_week": 1,
+      "batch": "A",
+      "room_kind": "lab",
+      "room_tag": "computer"
+    },
+    {
+      "id": "CSE-5B-ML-LAB-B",
+      "subject": "Machine Learning (Lab)",
+      "division_id": "CSE-5B",
+      "faculty_id": "F07",
+      "kind": "lab",
+      "duration": 2,
+      "sessions_per_week": 1,
+      "batch": "B",
+      "room_kind": "lab",
+      "room_tag": "computer"
+    },
+    {
+      "id": "CSE-5B-CD-LEC",
+      "subject": "Compiler Design",
+      "division_id": "CSE-5B",
+      "faculty_id": "F08",
+      "kind": "lecture",
+      "duration": 1,
+      "sessions_per_week": 3,
+      "batch": null,
+      "room_kind": "classroom",
+      "room_tag": null
+    },
+    {
+      "id": "CSE-5B-CD-LAB-A",
+      "subject": "Compiler Design (Lab)",
+      "division_id": "CSE-5B",
+      "faculty_id": "F08",
+      "kind": "lab",
+      "duration": 2,
+      "sessions_per_week": 1,
+      "batch": "A",
+      "room_kind": "lab",
+      "room_tag": "computer"
+    },
+    {
+      "id": "CSE-5B-CD-LAB-B",
+      "subject": "Compiler Design (Lab)",
+      "division_id": "CSE-5B",
+      "faculty_id": "F08",
+      "kind": "lab",
+      "duration": 2,
+      "sessions_per_week": 1,
+      "batch": "B",
+      "room_kind": "lab",
+      "room_tag": "computer"
+    },
+    {
+      "id": "CSE-5B-WEB-LEC",
+      "subject": "Web Technologies",
+      "division_id": "CSE-5B",
+      "faculty_id": "F10",
+      "kind": "lecture",
+      "duration": 1,
+      "sessions_per_week": 2,
+      "batch": null,
+      "room_kind": "classroom",
+      "room_tag": null
+    },
+    {
+      "id": "CSE-5B-WEB-LAB-A",
+      "subject": "Web Technologies (Lab)",
+      "division_id": "CSE-5B",
+      "faculty_id": "F10",
+      "kind": "lab",
+      "duration": 2,
+      "sessions_per_week": 1,
+      "batch": "A",
+      "room_kind": "lab",
+      "room_tag": "computer"
+    },
+    {
+      "id": "CSE-5B-WEB-LAB-B",
+      "subject": "Web Technologies (Lab)",
+      "division_id": "CSE-5B",
+      "faculty_id": "F10",
+      "kind": "lab",
+      "duration": 2,
+      "sessions_per_week": 1,
+      "batch": "B",
+      "room_kind": "lab",
+      "room_tag": "computer"
+    },
+    {
+      "id": "CSE-5B-SE-LEC",
+      "subject": "Software Engineering",
+      "division_id": "CSE-5B",
+      "faculty_id": "F09",
+      "kind": "lecture",
+      "duration": 1,
+      "sessions_per_week": 3,
+      "batch": null,
+      "room_kind": "classroom",
+      "room_tag": null
+    },
+    {
+      "id": "ECE-3A-DE-LEC",
+      "subject": "Digital Electronics",
+      "division_id": "ECE-3A",
+      "faculty_id": "F11",
+      "kind": "lecture",
+      "duration": 1,
+      "sessions_per_week": 3,
+      "batch": null,
+      "room_kind": "classroom",
+      "room_tag": null
+    },
+    {
+      "id": "ECE-3A-DE-LAB-A",
+      "subject": "Digital Electronics (Lab)",
+      "division_id": "ECE-3A",
+      "faculty_id": "F11",
+      "kind": "lab",
+      "duration": 2,
+      "sessions_per_week": 1,
+      "batch": "A",
+      "room_kind": "lab",
+      "room_tag": "electronics"
+    },
+    {
+      "id": "ECE-3A-DE-LAB-B",
+      "subject": "Digital Electronics (Lab)",
+      "division_id": "ECE-3A",
+      "faculty_id": "F11",
+      "kind": "lab",
+      "duration": 2,
+      "sessions_per_week": 1,
+      "batch": "B",
+      "room_kind": "lab",
+      "room_tag": "electronics"
+    },
+    {
+      "id": "ECE-3A-SS-LEC",
+      "subject": "Signals & Systems",
+      "division_id": "ECE-3A",
+      "faculty_id": "F13",
+      "kind": "lecture",
+      "duration": 1,
+      "sessions_per_week": 3,
+      "batch": null,
+      "room_kind": "classroom",
+      "room_tag": null
+    },
+    {
+      "id": "ECE-3A-SS-LAB-A",
+      "subject": "Signals & Systems (Lab)",
+      "division_id": "ECE-3A",
+      "faculty_id": "F13",
+      "kind": "lab",
+      "duration": 2,
+      "sessions_per_week": 1,
+      "batch": "A",
+      "room_kind": "lab",
+      "room_tag": "electronics"
+    },
+    {
+      "id": "ECE-3A-SS-LAB-B",
+      "subject": "Signals & Systems (Lab)",
+      "division_id": "ECE-3A",
+      "faculty_id": "F13",
+      "kind": "lab",
+      "duration": 2,
+      "sessions_per_week": 1,
+      "batch": "B",
+      "room_kind": "lab",
+      "room_tag": "electronics"
+    },
+    {
+      "id": "ECE-3A-MP-LEC",
+      "subject": "Microprocessors & Microcontrollers",
+      "division_id": "ECE-3A",
+      "faculty_id": "F15",
+      "kind": "lecture",
+      "duration": 1,
+      "sessions_per_week": 3,
+      "batch": null,
+      "room_kind": "classroom",
+      "room_tag": null
+    },
+    {
+      "id": "ECE-3A-MP-LAB-A",
+      "subject": "Microprocessors & Microcontrollers (Lab)",
+      "division_id": "ECE-3A",
+      "faculty_id": "F15",
+      "kind": "lab",
+      "duration": 2,
+      "sessions_per_week": 1,
+      "batch": "A",
+      "room_kind": "lab",
+      "room_tag": "electronics"
+    },
+    {
+      "id": "ECE-3A-MP-LAB-B",
+      "subject": "Microprocessors & Microcontrollers (Lab)",
+      "division_id": "ECE-3A",
+      "faculty_id": "F15",
+      "kind": "lab",
+      "duration": 2,
+      "sessions_per_week": 1,
+      "batch": "B",
+      "room_kind": "lab",
+      "room_tag": "electronics"
+    },
+    {
+      "id": "ECE-3A-EM3-LEC",
+      "subject": "Engineering Mathematics III",
+      "division_id": "ECE-3A",
+      "faculty_id": "F19",
+      "kind": "lecture",
+      "duration": 1,
+      "sessions_per_week": 3,
+      "batch": null,
+      "room_kind": "classroom",
+      "room_tag": null
+    },
+    {
+      "id": "ECE-3B-DE-LEC",
+      "subject": "Digital Electronics",
+      "division_id": "ECE-3B",
+      "faculty_id": "F12",
+      "kind": "lecture",
+      "duration": 1,
+      "sessions_per_week": 3,
+      "batch": null,
+      "room_kind": "classroom",
+      "room_tag": null
+    },
+    {
+      "id": "ECE-3B-DE-LAB-A",
+      "subject": "Digital Electronics (Lab)",
+      "division_id": "ECE-3B",
+      "faculty_id": "F12",
+      "kind": "lab",
+      "duration": 2,
+      "sessions_per_week": 1,
+      "batch": "A",
+      "room_kind": "lab",
+      "room_tag": "electronics"
+    },
+    {
+      "id": "ECE-3B-DE-LAB-B",
+      "subject": "Digital Electronics (Lab)",
+      "division_id": "ECE-3B",
+      "faculty_id": "F12",
+      "kind": "lab",
+      "duration": 2,
+      "sessions_per_week": 1,
+      "batch": "B",
+      "room_kind": "lab",
+      "room_tag": "electronics"
+    },
+    {
+      "id": "ECE-3B-SS-LEC",
+      "subject": "Signals & Systems",
+      "division_id": "ECE-3B",
+      "faculty_id": "F14",
+      "kind": "lecture",
+      "duration": 1,
+      "sessions_per_week": 3,
+      "batch": null,
+      "room_kind": "classroom",
+      "room_tag": null
+    },
+    {
+      "id": "ECE-3B-SS-LAB-A",
+      "subject": "Signals & Systems (Lab)",
+      "division_id": "ECE-3B",
+      "faculty_id": "F14",
+      "kind": "lab",
+      "duration": 2,
+      "sessions_per_week": 1,
+      "batch": "A",
+      "room_kind": "lab",
+      "room_tag": "electronics"
+    },
+    {
+      "id": "ECE-3B-SS-LAB-B",
+      "subject": "Signals & Systems (Lab)",
+      "division_id": "ECE-3B",
+      "faculty_id": "F14",
+      "kind": "lab",
+      "duration": 2,
+      "sessions_per_week": 1,
+      "batch": "B",
+      "room_kind": "lab",
+      "room_tag": "electronics"
+    },
+    {
+      "id": "ECE-3B-MP-LEC",
+      "subject": "Microprocessors & Microcontrollers",
+      "division_id": "ECE-3B",
+      "faculty_id": "F16",
+      "kind": "lecture",
+      "duration": 1,
+      "sessions_per_week": 3,
+      "batch": null,
+      "room_kind": "classroom",
+      "room_tag": null
+    },
+    {
+      "id": "ECE-3B-MP-LAB-A",
+      "subject": "Microprocessors & Microcontrollers (Lab)",
+      "division_id": "ECE-3B",
+      "faculty_id": "F16",
+      "kind": "lab",
+      "duration": 2,
+      "sessions_per_week": 1,
+      "batch": "A",
+      "room_kind": "lab",
+      "room_tag": "electronics"
+    },
+    {
+      "id": "ECE-3B-MP-LAB-B",
+      "subject": "Microprocessors & Microcontrollers (Lab)",
+      "division_id": "ECE-3B",
+      "faculty_id": "F16",
+      "kind": "lab",
+      "duration": 2,
+      "sessions_per_week": 1,
+      "batch": "B",
+      "room_kind": "lab",
+      "room_tag": "electronics"
+    },
+    {
+      "id": "ECE-3B-EM3-LEC",
+      "subject": "Engineering Mathematics III",
+      "division_id": "ECE-3B",
+      "faculty_id": "F18",
+      "kind": "lecture",
+      "duration": 1,
+      "sessions_per_week": 3,
+      "batch": null,
+      "room_kind": "classroom",
+      "room_tag": null
+    }
+  ],
+  "baskets": [
+    {
+      "id": "MDC-1",
+      "name": "MDC \u2014 Multidisciplinary Basket",
+      "kind": "MDC",
+      "sessions_per_week": 1,
+      "duration": 1,
+      "options": [
+        {
+          "id": "MDC-AI",
+          "subject": "AI for Everyone",
+          "faculty_id": "F19",
+          "room_kind": "classroom",
+          "room_tag": null
+        },
+        {
+          "id": "MDC-IKS",
+          "subject": "Indian Knowledge Systems",
+          "faculty_id": "F22",
+          "room_kind": "classroom",
+          "room_tag": null
+        }
+      ]
+    },
+    {
+      "id": "AEC-1",
+      "name": "AEC \u2014 Ability Enhancement Course",
+      "kind": "AEC",
+      "sessions_per_week": 1,
+      "duration": 1,
+      "options": [
+        {
+          "id": "AEC-TC",
+          "subject": "Technical Communication",
+          "faculty_id": "F21",
+          "room_kind": "classroom",
+          "room_tag": null
+        },
+        {
+          "id": "AEC-ENV",
+          "subject": "Environmental Science",
+          "faculty_id": "F23",
+          "room_kind": "classroom",
+          "room_tag": null
+        }
+      ]
+    },
+    {
+      "id": "VAC-1",
+      "name": "VAC \u2014 Value Added Course",
+      "kind": "VAC",
+      "sessions_per_week": 1,
+      "duration": 1,
+      "options": [
+        {
+          "id": "VAC-ENT",
+          "subject": "Entrepreneurship & Startup Basics",
+          "faculty_id": "F24",
+          "room_kind": "classroom",
+          "room_tag": null
+        },
+        {
+          "id": "VAC-ETH",
+          "subject": "Digital Ethics & Cyber Hygiene",
+          "faculty_id": "F20",
+          "room_kind": "classroom",
+          "room_tag": null
+        }
+      ]
+    }
+  ],
+  "fixed_classes": [
+    {
+      "id": "FX-1",
+      "title": "Orientation \u2014 NEP Credit Framework",
+      "division_id": "CSE-3A",
+      "faculty_id": "F02",
+      "day": "Mon",
+      "period": 1,
+      "duration": 1,
+      "room_id": "C-101"
+    },
+    {
+      "id": "FX-2",
+      "title": "ECE Department Seminar",
+      "division_id": "ECE-3B",
+      "faculty_id": "F12",
+      "day": "Fri",
+      "period": 6,
+      "duration": 1,
+      "room_id": "C-105"
+    }
+  ],
+  "constraints": {
+    "max_consecutive_periods": 3,
+    "max_faculty_periods_per_day": 5,
+    "elective_rooms_shared": false
+  }
+}
