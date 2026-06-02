@@ -193,6 +193,7 @@ class ScheduleMetrics(BaseModel):
     total_blocks: int = 0
     teaching_periods: int = 0
     room_utilization_pct: float = 0.0
+    campus_utilization_pct: float = 0.0
     classroom_utilization_pct: float = 0.0
     lab_utilization_pct: float = 0.0
     student_gaps: int = 0
