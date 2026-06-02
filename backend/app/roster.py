@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from collections import defaultdict
+
 from .models import Assignment, CollegeDataset, Room
 
 
@@ -133,3 +135,30 @@ def teaching_blocks(ds: CollegeDataset) -> list[list[int]]:
     if lunch < P:
         blocks.append(list(range(lunch + 1, P + 1)))
     return blocks
+
+
+def allowed_start_times(ds: CollegeDataset, duration: int) -> list[int]:
+    """Absolute start slots that fit inside a day without crossing lunch."""
+    P = ds.grid.periods_per_day
+    D = len(ds.grid.days)
+    lunch = ds.grid.lunch_after
+    out: list[int] = []
+    for d in range(D):
+        for start in range(1, P - duration + 2):
+            end = start + duration - 1
+            if start <= lunch < end:
+                continue
+            out.append(d * P + (start - 1))
+    return out
+
+
+def faculty_unavailable_abs(ds: CollegeDataset) -> dict[str, set[int]]:
+    """Map faculty id to absolute slots where they are unavailable."""
+    P = ds.grid.periods_per_day
+    day_index = {d: i for i, d in enumerate(ds.grid.days)}
+    out: dict[str, set[int]] = defaultdict(set)
+    for f in ds.faculty:
+        for u in f.unavailable:
+            if u.day in day_index:
+                out[f.id].add(day_index[u.day] * P + (u.period - 1))
+    return out

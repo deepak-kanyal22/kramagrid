@@ -36,8 +36,10 @@ from .models import (
 )
 from .roster import (
     all_group_keys,
+    allowed_start_times,
     division_all_batches,
     eligible_rooms,
+    faculty_unavailable_abs,
     group_keys_for,
     headcount_for,
     max_division_size,
@@ -86,32 +88,6 @@ class SolverError(RuntimeError):
 def _n(text: str) -> str:
     """Sanitize an id for CP-SAT variable names."""
     return text.replace("-", "_").replace("#", "_").replace(":", "_").replace(" ", "_")
-
-
-def allowed_start_times(ds: CollegeDataset, duration: int) -> list[int]:
-    """Absolute start slots that fit in a day without crossing lunch."""
-    P = ds.grid.periods_per_day
-    D = len(ds.grid.days)
-    lunch = ds.grid.lunch_after
-    out: list[int] = []
-    for d in range(D):
-        for start in range(1, P - duration + 2):
-            end = start + duration - 1
-            if start <= lunch < end:
-                continue
-            out.append(d * P + (start - 1))
-    return out
-
-
-def faculty_unavailable_abs(ds: CollegeDataset) -> dict[str, set[int]]:
-    P = ds.grid.periods_per_day
-    day_index = {d: i for i, d in enumerate(ds.grid.days)}
-    out: dict[str, set[int]] = defaultdict(set)
-    for f in ds.faculty:
-        for u in f.unavailable:
-            if u.day in day_index:
-                out[f.id].add(day_index[u.day] * P + (u.period - 1))
-    return out
 
 
 class TimetableSolver:
