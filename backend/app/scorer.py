@@ -71,6 +71,14 @@ def compute_metrics(ds: CollegeDataset, assignments: list[Assignment]) -> Schedu
 
     student_gaps = sum(count_holes(occ, ds) for occ in student_occ.values())
 
+    # student-attended periods in the last two periods of the day
+    late_slots: set[int] = set()
+    for d in range(D):
+        base = d * P
+        for p in range(max(1, P - 1), P + 1):
+            late_slots.add(base + (p - 1))
+    late_periods = sum(len(occ & late_slots) for occ in student_occ.values())
+
     # --- faculty calendars ------------------------------------------------
     faculty_occ: dict[str, set[int]] = defaultdict(set)
     faculty_periods: dict[str, int] = defaultdict(int)
@@ -131,6 +139,7 @@ def compute_metrics(ds: CollegeDataset, assignments: list[Assignment]) -> Schedu
     # --- composite score (0-100) ------------------------------------------
     n_groups = max(1, len(student_groups(ds)))
     student_compact = 100.0 * max(0.0, 1.0 - student_gaps / (2.0 * n_groups * D))
+    late_comfort = 100.0 * max(0.0, 1.0 - late_periods / (2.0 * n_groups * D))
     n_fac = max(1, len(ds.faculty))
     faculty_compact = 100.0 * max(0.0, 1.0 - faculty_gaps / (2.0 * n_fac * D))
     max_load = max(loads) if loads and max(loads) > 0 else 1
@@ -143,10 +152,11 @@ def compute_metrics(ds: CollegeDataset, assignments: list[Assignment]) -> Schedu
 
     utilization_score = min(100.0, room_util)
     score = (
-        0.45 * utilization_score
+        0.40 * utilization_score
         + 0.25 * student_compact
-        + 0.15 * faculty_compact
-        + 0.10 * balance
+        + 0.15 * late_comfort
+        + 0.10 * faculty_compact
+        + 0.05 * balance
         + 0.05 * consecutive_score
     )
 
@@ -158,6 +168,7 @@ def compute_metrics(ds: CollegeDataset, assignments: list[Assignment]) -> Schedu
         classroom_utilization_pct=round(classroom_util, 1),
         lab_utilization_pct=round(lab_util, 1),
         student_gaps=student_gaps,
+        late_periods=late_periods,
         faculty_gaps=faculty_gaps,
         rooms_used=rooms_used,
         active_days_avg=round(active_days_avg, 1),

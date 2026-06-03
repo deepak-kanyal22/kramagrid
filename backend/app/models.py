@@ -197,6 +197,7 @@ class ScheduleMetrics(BaseModel):
     classroom_utilization_pct: float = 0.0
     lab_utilization_pct: float = 0.0
     student_gaps: int = 0
+    late_periods: int = 0
     faculty_gaps: int = 0
     rooms_used: int = 0
     active_days_avg: float = 0.0
