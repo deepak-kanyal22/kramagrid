@@ -249,15 +249,20 @@ class TimetableSolver:
         D = len(days)
         slots_per_week = D * P
 
-        # ---- warm start: a valid greedy schedule (skipped when pinning) ----
+        # ---- warm start: a valid greedy schedule (respecting pins) ----
         hint: dict[str, tuple[int, int, str]] | None = None
-        if not pins:
-            try:
+        try:
+            if pins:
+                idx_pins = {
+                    aid: (days.index(d), p, r) for aid, (d, p, r) in pins.items()
+                }
+                hint = greedy_schedule(ds, seeds=range(60), weights=self.weights, pins=idx_pins)
+            else:
                 hint = canonicalize_placements(
                     ds, greedy_schedule(ds, seeds=range(60), weights=self.weights)
                 )
-            except RuntimeError:
-                hint = None
+        except RuntimeError:
+            hint = None
 
         model = cp_model.CpModel()
 

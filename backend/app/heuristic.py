@@ -54,10 +54,12 @@ class _GreedyAttempt:
         ds: CollegeDataset,
         rng: random.Random,
         weights: dict[str, float] | None = None,
+        pins: dict[str, tuple[int, int, str]] | None = None,
     ) -> None:
         self.ds = ds
         self.rng = rng
         self.weights = {**DEFAULT_WEIGHTS, **(weights or {})}
+        self.pins = pins or {}
         self.P = ds.grid.periods_per_day
         self.days = ds.grid.days
         self.D = len(self.days)
@@ -312,15 +314,144 @@ class _GreedyAttempt:
             return None
         return best[1], best[2]
 
+    # ------------------------------------------------------------------ pins
+    def _place_pin_core(self, block: dict, day_i: int, start: int, room: str) -> bool:
+        dur = block["duration"]
+        t = day_i * self.P + (start - 1)
+        if start < 1 or start + dur - 1 > self.P:
+            return False
+        if dur > 1 and start <= self.ds.grid.lunch_after < start + dur - 1:
+            return False
+        slots = [t + o for o in range(dur)]
+        fid = block["faculty_id"]
+        if room not in block["rooms"]:
+            return False
+        if (block["course_id"], day_i) in self.course_day:
+            return False
+        if self.fac_day_load[(fid, day_i)] + dur > self.fac_day_limit[fid]:
+            return False
+        if not self._free(self.fac_occ[fid], slots):
+            return False
+        if any(not self._free(self.group_occ[g], slots) for g in block["groups"]):
+            return False
+        if not self._free(self.room_occ[room], slots):
+            return False
+        self.fac_occ[fid].update(slots)
+        self.fac_day_load[(fid, day_i)] += dur
+        self.room_occ[room].update(slots)
+        self.used_rooms.add(room)
+        for g in block["groups"]:
+            self.group_occ[g].update(slots)
+        self.course_day.add((block["course_id"], day_i))
+        return True
+
+    def _place_pin_basket(
+        self, block: dict, day_i: int, start: int, option_pins: dict[str, str]
+    ) -> dict[str, str] | None:
+        dur = block["duration"]
+        t = day_i * self.P + (start - 1)
+        if start < 1 or start + dur - 1 > self.P:
+            return None
+        if dur > 1 and start <= self.ds.grid.lunch_after < start + dur - 1:
+            return None
+        if (block["basket_id"], day_i) in self.basket_day:
+            return None
+        slots = [t + o for o in range(dur)]
+        if any(not self._free(self.group_occ[g], slots) for g in block["groups"]):
+            return None
+        for o in block["options"]:
+            fid = o["faculty_id"]
+            if not self._free(self.fac_occ[fid], slots):
+                return None
+            if self.fac_day_load[(fid, day_i)] + dur > self.fac_day_limit[fid]:
+                return None
+        # pinned rooms must be eligible; others pick best free eligible room
+        taken: set[str] = set()
+        chosen: dict[str, str] = {}
+        for o in block["options"]:
+            if o["id"] in option_pins:
+                r = option_pins[o["id"]]
+                if r not in o["rooms"] or r in taken or not self._free(self.room_occ[r], slots):
+                    return None
+                chosen[o["id"]] = r
+                taken.add(r)
+        for o in block["options"]:
+            if o["id"] in chosen:
+                continue
+            avail = [r for r in o["rooms"] if r not in taken and self._free(self.room_occ[r], slots)]
+            if not avail:
+                return None
+            pick = next((r for r in avail if r in self.used_rooms), avail[0])
+            chosen[o["id"]] = pick
+            taken.add(pick)
+        return chosen
+
+    def _apply_pins(self, blocks: list[dict]) -> tuple[bool, dict[str, Placement], set[str]]:
+        """Pre-place pinned blocks; returns (ok, placements, placed_block_aids)."""
+        placements: dict[str, Placement] = {}
+        placed: set[str] = set()
+        blocks_by_aid = {b["aid"]: b for b in blocks}
+
+        basket_pins: dict[str, dict[str, tuple[int, int, str]]] = defaultdict(dict)
+        for aid, val in self.pins.items():
+            if ":" in aid:
+                key, opt_id = aid.split(":", 1)
+                basket_pins[key][opt_id] = val
+
+        for aid, (day_i, start, room) in self.pins.items():
+            if ":" in aid:
+                continue
+            block = blocks_by_aid.get(aid)
+            if block is None or block["kind"] != "core":
+                continue
+            if not self._place_pin_core(block, day_i, start, room):
+                return False, {}, set()
+            placements[aid] = (day_i, start, room)
+            placed.add(aid)
+
+        for key, opt_pins in basket_pins.items():
+            block = blocks_by_aid.get(key)
+            if block is None or block["kind"] != "basket":
+                continue
+            first = next(iter(opt_pins.values()))
+            day_i, start = first[0], first[1]
+            if any((v[0], v[1]) != (day_i, start) for v in opt_pins.values()):
+                return False, {}, set()
+            room_pins = {opt_id: v[2] for opt_id, v in opt_pins.items()}
+            chosen = self._place_pin_basket(block, day_i, start, room_pins)
+            if chosen is None:
+                return False, {}, set()
+            dur = block["duration"]
+            t = day_i * self.P + (start - 1)
+            slots = [t + o for o in range(dur)]
+            for g in block["groups"]:
+                self.group_occ[g].update(slots)
+            for o in block["options"]:
+                fid = o["faculty_id"]
+                self.fac_occ[fid].update(slots)
+                self.fac_day_load[(fid, day_i)] += dur
+                room = chosen[o["id"]]
+                self.room_occ[room].update(slots)
+                self.used_rooms.add(room)
+                placements[f"{key}:{o['id']}"] = (day_i, start, room)
+            self.basket_day.add((block["basket_id"], day_i))
+            placed.add(key)
+
+        return True, placements, placed
+
     # ------------------------------------------------------------------ run
     def run(self) -> dict[str, Placement] | None:
         self._mark_fixed()
         blocks = self._build_blocks()
         if not blocks:
             return None
-        placements: dict[str, Placement] = {}
+        ok, placements, placed_aids = self._apply_pins(blocks)
+        if not ok:
+            return None
 
         for block in blocks:
+            if block["aid"] in placed_aids:
+                continue
             dur = block["duration"]
             if block["kind"] == "core":
                 res = self._place_core(block)
@@ -364,12 +495,17 @@ def greedy_schedule(
     ds: CollegeDataset,
     seeds: range | list[int] | None = None,
     weights: dict[str, float] | None = None,
+    pins: dict[str, tuple[int, int, str]] | None = None,
 ) -> dict[str, Placement]:
-    """Run randomized greedy attempts until one places every block."""
+    """Run randomized greedy attempts until one places every block.
+
+    pins maps assignment id -> (day_index, start_period, room_id); pinned
+    blocks are pre-placed and kept fixed while the rest is filled greedily.
+    """
     attempts = list(seeds) if seeds is not None else list(range(60))
     for seed in attempts:
         rng = random.Random(seed)
-        result = _GreedyAttempt(ds, rng, weights=weights).run()
+        result = _GreedyAttempt(ds, rng, weights=weights, pins=pins).run()
         if result is not None:
             return result
     raise RuntimeError("Greedy heuristic could not find a feasible schedule.")
