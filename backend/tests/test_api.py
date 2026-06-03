@@ -1,0 +1,287 @@
+"""API integration tests for KramaGrid."""
+
+import os
+
+import pytest
+from fastapi.testclient import TestClient
+
+from app.dataset import load_seed, reset_active
+from app.heuristic import greedy_schedule
+from app.main import app
+from app.models import Assignment
+from app.verifier import verify_timetable
+
+
+@pytest.fixture(scope="module", autouse=True)
+def temp_db(tmp_path_factory):
+    path = tmp_path_factory.mktemp("db") / "test_schedules.db"
+    old = os.environ.get("KRAMAGRID_DB")
+    os.environ["KRAMAGRID_DB"] = str(path)
+    reset_active()
+    yield
+    if old is None:
+        os.environ.pop("KRAMAGRID_DB", None)
+    else:
+        os.environ["KRAMAGRID_DB"] = old
+    reset_active()
+
+
+@pytest.fixture(scope="module")
+def client(temp_db):
+    return TestClient(app)
+
+
+@pytest.fixture(scope="module")
+def generated(client):
+    r = client.post("/api/generate", json={"profiles": ["balanced"], "time_limit": 1.0})
+    assert r.status_code == 200, r.text
+    return r.json()["variants"][0]
+
+
+def test_health_and_meta(client):
+    assert client.get("/api/health").json()["status"] == "ok"
+    meta = client.get("/api/meta").json()
+    ids = [p["id"] for p in meta["profiles"]]
+    assert ids == ["balanced", "student-comfort", "utilization"]
+    assert all(p["label"] and p["description"] for p in meta["profiles"])
+
+
+def test_dataset_endpoint(client):
+    ds = client.get("/api/dataset").json()
+    assert len(ds["divisions"]) == 6
+    assert len(ds["faculty"]) == 24
+    assert len(ds["rooms"]) == 14
+    assert len(ds["courses"]) == 56
+
+
+def test_validate_feasible(client):
+    r = client.post("/api/validate")
+    assert r.status_code == 200
+    body = r.json()
+    assert body["feasible"] is True
+    assert body["errors"] == []
+
+
+def test_validate_infeasible_payload_explains_why(client):
+    ds = client.get("/api/dataset").json()
+    f07 = next(f for f in ds["faculty"] if f["id"] == "F07")
+    f07["max_per_week"] = 4
+    r = client.post("/api/validate", json=ds)
+    assert r.status_code == 200
+    body = r.json()
+    assert body["feasible"] is False
+    overload = [e for e in body["errors"] if e["code"] == "faculty_overloaded"]
+    assert overload and "Dr. Vikram Rao" in overload[0]["message"]
+
+
+def test_generated_variant_shape(generated):
+    assert len(generated["assignments"]) == 110
+    assert generated["metrics"]["total_blocks"] == 110
+    assert generated["metrics"]["score"] > 0
+    assert generated["profile"] == "balanced"
+    assert generated["status"] == "draft"
+
+
+def test_generated_schedule_listed_stored_and_verified(client, generated):
+    sid = generated["id"]
+    listed = client.get("/api/schedules").json()["schedules"]
+    assert any(s["id"] == sid for s in listed)
+
+    full = client.get(f"/api/schedules/{sid}")
+    assert full.status_code == 200
+    assert len(full.json()["assignments"]) == 110
+
+    verified = client.get(f"/api/schedules/{sid}/verify").json()
+    assert verified["valid"] is True
+    assert verified["violations"] == []
+
+
+def test_schedule_views_filter_by_resource(client, generated):
+    sid = generated["id"]
+
+    div = client.get(f"/api/schedules/{sid}/view", params={"by": "division", "id": "CSE-3A"}).json()
+    assigns = div["assignments"]
+    assert any(a["source"] == "core" and a["division_id"] == "CSE-3A" for a in assigns)
+    assert not any(a["source"] == "core" and a["division_id"] not in (None, "CSE-3A") for a in assigns)
+    assert sum(1 for a in assigns if a["source"] == "elective") == 6
+    assert sum(1 for a in assigns if a["source"] == "fixed") == 1
+
+    fac = client.get(f"/api/schedules/{sid}/view", params={"by": "faculty", "id": "F01"}).json()
+    assert fac["assignments"] and all(a["faculty_id"] == "F01" for a in fac["assignments"])
+
+    room = client.get(f"/api/schedules/{sid}/view", params={"by": "room", "id": "C-101"}).json()
+    assert room["assignments"] and all(a["room_id"] == "C-101" for a in room["assignments"])
+
+    basket = client.get(f"/api/schedules/{sid}/view", params={"by": "basket", "id": "MDC-1"}).json()
+    assert len(basket["assignments"]) == 2
+    assert all(a["basket_id"] == "MDC-1" for a in basket["assignments"])
+
+    bad = client.get(f"/api/schedules/{sid}/view", params={"by": "nope", "id": "x"})
+    assert bad.status_code == 400
+
+
+def test_unknown_profile_rejected(client):
+    r = client.post("/api/generate", json={"profiles": ["does-not-exist"], "time_limit": 0.5})
+    assert r.status_code == 400
+
+
+def test_infeasible_dataset_blocks_generation_then_reset(client):
+    ds = client.get("/api/dataset").json()
+    f07 = next(f for f in ds["faculty"] if f["id"] == "F07")
+    f07["max_per_week"] = 4
+
+    put = client.put("/api/dataset", json=ds)
+    assert put.status_code == 200
+    assert put.json()["saved"] is True
+    assert put.json()["feasibility"]["feasible"] is False
+
+    gen = client.post("/api/generate", json={"profiles": ["balanced"], "time_limit": 0.5})
+    assert gen.status_code == 422
+
+    reset = client.post("/api/dataset/reset")
+    assert reset.status_code == 200
+    assert reset.json()["feasibility"]["feasible"] is True
+    assert client.post("/api/generate", json={"profiles": ["balanced"], "time_limit": 0.5, "store": False}).status_code == 200
+
+
+def test_publish_and_delete(client, generated):
+    r2 = client.post("/api/generate", json={"profiles": ["balanced"], "time_limit": 0.5})
+    other = r2.json()["variants"][0]
+    sid1, sid2 = generated["id"], other["id"]
+    assert sid1 != sid2
+
+    pub1 = client.post(f"/api/schedules/{sid1}/publish").json()
+    assert pub1["status"] == "published"
+
+    pub2 = client.post(f"/api/schedules/{sid2}/publish").json()
+    assert pub2["status"] == "published"
+    assert client.get(f"/api/schedules/{sid1}").json()["status"] == "draft"
+
+    assert client.delete(f"/api/schedules/{sid2}").status_code == 200
+    assert client.get(f"/api/schedules/{sid2}").status_code == 404
+    assert client.delete(f"/api/schedules/{sid2}").status_code == 404
+
+
+def test_move_into_conflict_is_rejected_with_violations(client, generated):
+    sid = generated["id"]
+    current = client.get(f"/api/schedules/{sid}").json()
+    assignments = current["assignments"]
+    a = next(x for x in assignments if x["id"] == "CSE-3A-DM-LEC#s0")
+    b = next(
+        x
+        for x in assignments
+        if x["source"] == "core"
+        and x["room_id"] != a["room_id"]
+        and (x["day"], x["period"]) != (a["day"], a["period"])
+    )
+    resp = client.post(
+        f"/api/schedules/{sid}/move",
+        json={
+            "assignment_id": a["id"],
+            "day": b["day"],
+            "period": b["period"],
+            "room_id": b["room_id"],
+        },
+    )
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["valid"] is False
+    assert body["schedule"] is None
+    assert len(body["violations"]) > 0
+    # stored schedule untouched
+    after = client.get(f"/api/schedules/{sid}").json()
+    assert after["version"] == current["version"]
+
+
+def _find_valid_move(ds, assignments):
+    target = next(a for a in assignments if a.id == "CSE-3A-DM-LEC#s0")
+    rooms = [r for r in ds.rooms if r.kind == "classroom"]
+    room_names = {r.id: r.name for r in ds.rooms}
+    for day in ds.grid.days:
+        for period in range(1, ds.grid.periods_per_day + 1):
+            if day == target.day and period == target.period:
+                continue
+            for room in rooms:
+                copies = [x.model_copy(deep=True) for x in assignments]
+                t2 = next(x for x in copies if x.id == target.id)
+                t2.day, t2.period, t2.room_id, t2.room_name = day, period, room.id, room_names[room.id]
+                if not verify_timetable(ds, copies):
+                    return target.id, day, period, room.id
+    raise AssertionError("no valid move found")
+
+
+def test_move_valid_updates_schedule_version(client, generated):
+    sid = generated["id"]
+    ds = load_seed()
+    current = client.get(f"/api/schedules/{sid}").json()
+    assignments = [Assignment.model_validate(a) for a in current["assignments"]]
+    aid, day, period, room_id = _find_valid_move(ds, assignments)
+
+    resp = client.post(
+        f"/api/schedules/{sid}/move",
+        json={"assignment_id": aid, "day": day, "period": period, "room_id": room_id},
+    )
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["valid"] is True
+    sched = body["schedule"]
+    assert sched["version"] == current["version"] + 1
+    moved = next(a for a in sched["assignments"] if a["id"] == aid)
+    assert (moved["day"], moved["period"], moved["room_id"]) == (day, period, room_id)
+    assert client.get(f"/api/schedules/{sid}/verify").json()["valid"] is True
+
+
+def test_move_with_resolve_pins_and_reschedules(client, generated):
+    sid = generated["id"]
+    ds = load_seed()
+    aid = "CSE-3A-OS-LEC#s0"
+    placements = greedy_schedule(ds, seeds=range(20))
+    day_idx, start, room = placements[aid]
+    day = ds.grid.days[day_idx]
+
+    before = client.get(f"/api/schedules/{sid}").json()
+    resp = client.post(
+        f"/api/schedules/{sid}/move",
+        json={
+            "assignment_id": aid,
+            "day": day,
+            "period": start,
+            "room_id": room,
+            "resolve": True,
+            "time_limit": 1.0,
+        },
+    )
+    assert resp.status_code == 200, resp.text
+    body = resp.json()
+    assert body["valid"] is True
+    sched = body["schedule"]
+    assert sched["version"] == before["version"] + 1
+    pinned = next(a for a in sched["assignments"] if a["id"] == aid)
+    assert (pinned["day"], pinned["period"], pinned["room_id"]) == (day, start, room)
+    assert client.get(f"/api/schedules/{sid}/verify").json()["valid"] is True
+
+
+def test_move_fixed_class_rejected(client, generated):
+    sid = generated["id"]
+    resp = client.post(
+        f"/api/schedules/{sid}/move",
+        json={"assignment_id": "FX-1", "day": "Tue", "period": 2, "room_id": "C-101"},
+    )
+    assert resp.status_code == 400
+
+
+def test_exports_xlsx_and_csv(client, generated):
+    sid = generated["id"]
+    xlsx = client.get(f"/api/schedules/{sid}/export.xlsx")
+    assert xlsx.status_code == 200
+    assert xlsx.headers["content-type"].startswith(
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+    )
+    assert xlsx.content[:2] == b"PK"
+    assert len(xlsx.content) > 5000
+
+    csv = client.get(f"/api/schedules/{sid}/export.csv")
+    assert csv.status_code == 200
+    text = csv.text
+    assert text.startswith("id,day,period,duration,subject,kind")
+    assert "CSE-3A-DBMS-LEC#s0" in text

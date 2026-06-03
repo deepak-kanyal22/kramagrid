@@ -1,0 +1,361 @@
+"""KramaGrid REST API."""
+
+from __future__ import annotations
+
+from datetime import datetime, timezone
+
+from fastapi import APIRouter, HTTPException, Query
+from fastapi.responses import Response
+from pydantic import BaseModel, Field
+
+from . import storage
+from .dataset import load_active, reset_active, save_active
+from .export import build_csv, build_xlsx
+from .models import (
+    Assignment,
+    CollegeDataset,
+    FeasibilityReport,
+    GenerateResponse,
+    Timetable,
+    Violation,
+)
+from .scorer import compute_metrics
+from .solver import (
+    PROFILE_LABELS,
+    PROFILE_ORDER,
+    PROFILES,
+    SolverError,
+    TimetableSolver,
+)
+from .validation import check_feasibility
+from .verifier import verify_timetable
+
+router = APIRouter(prefix="/api")
+
+PROFILE_DESCRIPTIONS = {
+    "balanced": "Good all-round timetable: few student gaps, compact rooms and balanced faculty load.",
+    "student-comfort": "Prioritises compact student days — fewest gaps and almost no late-period classes.",
+    "utilization": "Concentrates classes into the fewest possible rooms for maximum room utilization.",
+}
+
+
+class GenerateRequest(BaseModel):
+    profiles: list[str] | None = None
+    time_limit: float = Field(default=2.0, ge=0.5, le=60.0)
+    pins: dict[str, tuple[str, int, str]] | None = None
+    store: bool = True
+    seed: int = 42
+
+
+class MoveRequest(BaseModel):
+    assignment_id: str
+    day: str
+    period: int = Field(ge=1)
+    room_id: str
+    resolve: bool = False
+    time_limit: float = Field(default=2.0, ge=0.5, le=60.0)
+
+
+class MoveResponse(BaseModel):
+    valid: bool
+    violations: list[Violation] = []
+    schedule: Timetable | None = None
+
+
+# ---------------------------------------------------------------------------
+# helpers
+# ---------------------------------------------------------------------------
+
+
+def _get_or_404(schedule_id: str) -> Timetable:
+    tt = storage.get_schedule(schedule_id)
+    if tt is None:
+        raise HTTPException(status_code=404, detail=f"Schedule '{schedule_id}' not found")
+    return tt
+
+
+def _filter_assignments(
+    ds: CollegeDataset, assignments: list[Assignment], by: str, target: str
+) -> list[Assignment]:
+    if by == "division":
+        return [
+            a
+            for a in assignments
+            if (a.source == "core" and a.division_id == target)
+            or (a.source == "fixed" and a.division_id == target)
+            or a.source == "elective"
+        ]
+    if by == "faculty":
+        return [a for a in assignments if a.faculty_id == target]
+    if by == "room":
+        return [a for a in assignments if a.room_id == target]
+    if by == "basket":
+        return [a for a in assignments if a.basket_id == target]
+    raise HTTPException(
+        status_code=400,
+        detail=f"Unsupported view '{by}'. Use division, faculty, room or basket.",
+    )
+
+
+# ---------------------------------------------------------------------------
+# meta
+# ---------------------------------------------------------------------------
+
+
+@router.get("/meta")
+def get_meta() -> dict:
+    return {
+        "profiles": [
+            {
+                "id": p,
+                "label": PROFILE_LABELS[p],
+                "description": PROFILE_DESCRIPTIONS.get(p, ""),
+            }
+            for p in PROFILE_ORDER
+        ]
+    }
+
+
+# ---------------------------------------------------------------------------
+# dataset
+# ---------------------------------------------------------------------------
+
+
+@router.get("/dataset", response_model=CollegeDataset)
+def get_dataset() -> CollegeDataset:
+    return load_active()
+
+
+@router.put("/dataset")
+def put_dataset(dataset: CollegeDataset) -> dict:
+    save_active(dataset)
+    report = check_feasibility(dataset)
+    return {"saved": True, "feasibility": report.model_dump()}
+
+
+@router.post("/dataset/reset")
+def reset_dataset() -> dict:
+    ds = reset_active()
+    return {"dataset": ds.model_dump(), "feasibility": check_feasibility(ds).model_dump()}
+
+
+@router.post("/validate", response_model=FeasibilityReport)
+def validate_dataset(dataset: CollegeDataset | None = None) -> FeasibilityReport:
+    ds = dataset if dataset is not None else load_active()
+    return check_feasibility(ds)
+
+
+# ---------------------------------------------------------------------------
+# generation
+# ---------------------------------------------------------------------------
+
+
+@router.post("/generate", response_model=GenerateResponse)
+def generate(req: GenerateRequest) -> GenerateResponse:
+    ds = load_active()
+    report = check_feasibility(ds)
+    if not report.feasible:
+        raise HTTPException(status_code=422, detail={"message": "Dataset is not feasible", "feasibility": report.model_dump()})
+
+    profiles = req.profiles or list(PROFILE_ORDER)
+    unknown = [p for p in profiles if p not in PROFILES]
+    if unknown:
+        raise HTTPException(status_code=400, detail=f"Unknown profile(s): {unknown}")
+
+    variants: list[Timetable] = []
+    try:
+        for i, profile in enumerate(profiles):
+            solver = TimetableSolver(
+                ds,
+                profile=profile,
+                time_limit=req.time_limit,
+                random_seed=req.seed + i,
+            )
+            tt = solver.solve(pins=req.pins)
+            violations = verify_timetable(ds, tt.assignments)
+            if violations:
+                raise HTTPException(
+                    status_code=500,
+                    detail={
+                        "message": "Solver produced an invalid timetable",
+                        "violations": [v.model_dump() for v in violations[:10]],
+                    },
+                )
+            if req.store:
+                storage.save_schedule(tt)
+            variants.append(tt)
+    except SolverError as exc:
+        raise HTTPException(
+            status_code=422,
+            detail={"message": str(exc), "feasibility": report.model_dump()},
+        ) from exc
+
+    return GenerateResponse(variants=variants, diagnostics=report)
+
+
+# ---------------------------------------------------------------------------
+# schedules
+# ---------------------------------------------------------------------------
+
+
+@router.get("/schedules")
+def list_schedules() -> dict:
+    return {"schedules": storage.list_schedules()}
+
+
+@router.get("/schedules/{schedule_id}", response_model=Timetable)
+def get_schedule(schedule_id: str) -> Timetable:
+    return _get_or_404(schedule_id)
+
+
+@router.delete("/schedules/{schedule_id}")
+def delete_schedule(schedule_id: str) -> dict:
+    if not storage.delete_schedule(schedule_id):
+        raise HTTPException(status_code=404, detail=f"Schedule '{schedule_id}' not found")
+    return {"deleted": True}
+
+
+@router.post("/schedules/{schedule_id}/publish", response_model=Timetable)
+def publish_schedule(schedule_id: str) -> Timetable:
+    tt = storage.publish_schedule(schedule_id)
+    if tt is None:
+        raise HTTPException(status_code=404, detail=f"Schedule '{schedule_id}' not found")
+    return tt
+
+
+@router.get("/schedules/{schedule_id}/verify")
+def verify_schedule(schedule_id: str) -> dict:
+    ds = load_active()
+    tt = _get_or_404(schedule_id)
+    violations = verify_timetable(ds, tt.assignments)
+    return {"valid": not violations, "violations": [v.model_dump() for v in violations]}
+
+
+@router.get("/schedules/{schedule_id}/view")
+def schedule_view(
+    schedule_id: str,
+    by: str = Query(default="division"),
+    target: str = Query(alias="id"),
+) -> dict:
+    ds = load_active()
+    tt = _get_or_404(schedule_id)
+    filtered = _filter_assignments(ds, tt.assignments, by, target)
+    return {"by": by, "id": target, "assignments": [a.model_dump() for a in filtered]}
+
+
+# ---------------------------------------------------------------------------
+# drag-and-drop move (validate or re-solve around the moved lecture)
+# ---------------------------------------------------------------------------
+
+
+@router.post("/schedules/{schedule_id}/move", response_model=MoveResponse)
+def move_assignment(schedule_id: str, req: MoveRequest) -> MoveResponse:
+    ds = load_active()
+    tt = _get_or_404(schedule_id)
+    assignments = [a.model_copy(deep=True) for a in tt.assignments]
+    idx = next((i for i, a in enumerate(assignments) if a.id == req.assignment_id), None)
+    if idx is None:
+        raise HTTPException(status_code=404, detail=f"Assignment '{req.assignment_id}' not found")
+
+    if req.day not in ds.grid.days:
+        raise HTTPException(status_code=400, detail=f"Unknown day '{req.day}'")
+    if not (1 <= req.period <= ds.grid.periods_per_day):
+        raise HTTPException(
+            status_code=400,
+            detail=f"Period must be between 1 and {ds.grid.periods_per_day}",
+        )
+    rooms_by_id = {r.id: r for r in ds.rooms}
+    if req.room_id not in rooms_by_id:
+        raise HTTPException(status_code=400, detail=f"Unknown room '{req.room_id}'")
+
+    target = assignments[idx]
+    if target.source == "fixed":
+        raise HTTPException(
+            status_code=400,
+            detail="Fixed classes are pinned by the dataset and cannot be moved here.",
+        )
+    if target.source == "elective" and req.resolve:
+        raise HTTPException(
+            status_code=400,
+            detail="Re-solve is only supported for core sessions; move elective options as a validated edit.",
+        )
+
+    # ---- resolve mode: pin the moved lecture and re-schedule around it ----
+    if req.resolve:
+        pin = {req.assignment_id: (req.day, req.period, req.room_id)}
+        try:
+            solver = TimetableSolver(
+                ds, profile=tt.profile, time_limit=req.time_limit, random_seed=42
+            )
+            resolved = solver.solve(pins=pin)
+        except SolverError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        resolved.id = tt.id
+        resolved.version = tt.version + 1
+        resolved.status = "draft"
+        resolved.created_at = datetime.now(timezone.utc).isoformat()
+        violations = verify_timetable(ds, resolved.assignments)
+        if violations:
+            return MoveResponse(valid=False, violations=violations, schedule=None)
+        storage.save_schedule(resolved)
+        return MoveResponse(valid=True, violations=[], schedule=resolved)
+
+    # ---- validate-only mode: apply the edit and verify it -----------------
+    if target.source == "elective":
+        # all options of the basket session move to the new time together
+        for a in assignments:
+            if (
+                a.source == "elective"
+                and a.basket_id == target.basket_id
+                and a.session_index == target.session_index
+            ):
+                a.day = req.day
+                a.period = req.period
+        target.room_id = req.room_id
+        target.room_name = rooms_by_id[req.room_id].name
+    else:
+        target.day = req.day
+        target.period = req.period
+        target.room_id = req.room_id
+        target.room_name = rooms_by_id[req.room_id].name
+
+    violations = verify_timetable(ds, assignments)
+    if violations:
+        return MoveResponse(valid=False, violations=violations, schedule=None)
+
+    updated = tt.model_copy(deep=True)
+    updated.assignments = assignments
+    updated.metrics = compute_metrics(ds, assignments)
+    updated.version = tt.version + 1
+    updated.status = "draft"
+    updated.created_at = datetime.now(timezone.utc).isoformat()
+    storage.save_schedule(updated)
+    return MoveResponse(valid=True, violations=[], schedule=updated)
+
+
+# ---------------------------------------------------------------------------
+# exports
+# ---------------------------------------------------------------------------
+
+
+@router.get("/schedules/{schedule_id}/export.xlsx")
+def export_xlsx(schedule_id: str) -> Response:
+    ds = load_active()
+    tt = _get_or_404(schedule_id)
+    data = build_xlsx(ds, tt.assignments)
+    return Response(
+        content=data,
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={"Content-Disposition": f'attachment; filename="kramagrid-{schedule_id}.xlsx"'},
+    )
+
+
+@router.get("/schedules/{schedule_id}/export.csv")
+def export_csv(schedule_id: str) -> Response:
+    tt = _get_or_404(schedule_id)
+    text = build_csv(tt.assignments)
+    return Response(
+        content=text,
+        media_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition": f'attachment; filename="kramagrid-{schedule_id}.csv"'},
+    )

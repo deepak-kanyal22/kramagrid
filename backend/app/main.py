@@ -1,9 +1,12 @@
 """KramaGrid API entrypoint."""
 
+from pathlib import Path
+
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from . import __version__
+from .api import router as api_router
 
 app = FastAPI(
     title="KramaGrid API",
@@ -29,6 +32,17 @@ def health() -> dict:
     return {"status": "ok", "service": "kramagrid", "version": __version__}
 
 
-@app.get("/")
-def root() -> dict:
+app.include_router(api_router)
+
+
+@app.get("/api")
+def api_root() -> dict:
     return {"name": "KramaGrid", "docs": "/docs", "health": "/api/health"}
+
+
+# Serve the built frontend when available (production build via `npm run build`)
+_FRONTEND_DIST = Path(__file__).resolve().parent.parent.parent / "frontend" / "dist"
+if _FRONTEND_DIST.exists():
+    from fastapi.staticfiles import StaticFiles
+
+    app.mount("/", StaticFiles(directory=str(_FRONTEND_DIST), html=True), name="frontend")
