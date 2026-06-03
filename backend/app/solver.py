@@ -12,10 +12,13 @@ Three objective profiles produce comparable variants:
 
 Modelling notes:
   * Time is time-indexed: each session has one BoolVar per allowed absolute
-    start slot (day * periods + offset). This propagates strongly, keeps
-    lunch/end-of-day impossible by construction, and makes calendars cheap.
+    start slot (day * periods + offset). This propagates strongly and keeps
+    lunch/end-of-day impossible by construction.
   * Weekly sessions of the same course are interchangeable, so they are
     ordered (t0 < t1 < t2) to break symmetry.
+  * A greedy heuristic provides a feasible warm-start hint, so the solver
+    starts from an incumbent instead of searching cold, and can fall back
+    to it if the solver is interrupted.
 """
 
 from __future__ import annotations
@@ -27,6 +30,7 @@ from uuid import uuid4
 
 from ortools.sat.python import cp_model
 
+from .heuristic import greedy_schedule
 from .models import (
     Assignment,
     Basket,
@@ -37,6 +41,7 @@ from .models import (
 from .roster import (
     all_group_keys,
     allowed_start_times,
+    assignment_student_groups,
     division_all_batches,
     eligible_rooms,
     faculty_unavailable_abs,
@@ -51,22 +56,22 @@ from .scorer import compute_metrics
 PROFILES: dict[str, dict[str, float]] = {
     "balanced": {
         "student_gaps": 4.0,
-        "faculty_gaps": 2.0,
+        "late_classes": 1.0,
         "rooms_used": 6.0,
         "faculty_excess": 1.0,
         "consecutive": 1.0,
     },
     "student-comfort": {
-        "student_gaps": 10.0,
-        "faculty_gaps": 1.0,
-        "rooms_used": 1.0,
+        "student_gaps": 8.0,
+        "late_classes": 4.0,
+        "rooms_used": 2.0,
         "faculty_excess": 1.0,
         "consecutive": 2.0,
     },
     "utilization": {
         "student_gaps": 1.0,
-        "faculty_gaps": 1.0,
-        "rooms_used": 14.0,
+        "late_classes": 0.2,
+        "rooms_used": 30.0,
         "faculty_excess": 2.0,
         "consecutive": 0.5,
     },
@@ -88,6 +93,133 @@ class SolverError(RuntimeError):
 def _n(text: str) -> str:
     """Sanitize an id for CP-SAT variable names."""
     return text.replace("-", "_").replace("#", "_").replace(":", "_").replace(" ", "_")
+
+
+def assignments_from_placements(
+    ds: CollegeDataset,
+    placements: dict[str, tuple[int, int, str]],
+) -> list[Assignment]:
+    """Turn block-id -> (day_index, start_period, room_id) into Assignments."""
+    days = ds.grid.days
+    fac_by_id = {f.id: f for f in ds.faculty}
+    room_by_id = {r.id: r for r in ds.rooms}
+    out: list[Assignment] = []
+
+    for course in ds.courses:
+        for s in range(course.sessions_per_week):
+            aid = f"{course.id}#s{s}"
+            if aid not in placements:
+                continue
+            day_i, start, room_id = placements[aid]
+            fac = fac_by_id[course.faculty_id]
+            room = room_by_id[room_id]
+            out.append(
+                Assignment(
+                    id=aid,
+                    source="core",
+                    subject=course.subject,
+                    kind=course.kind,
+                    day=days[day_i],
+                    period=start,
+                    duration=course.duration,
+                    division_id=course.division_id,
+                    batch=course.batch,
+                    faculty_id=course.faculty_id,
+                    faculty_name=fac.name,
+                    room_id=room_id,
+                    room_name=room.name,
+                    course_id=course.id,
+                    session_index=s,
+                )
+            )
+
+    for basket in ds.baskets:
+        for s in range(basket.sessions_per_week):
+            key = f"{basket.id}#s{s}"
+            for opt in basket.options:
+                aid = f"{key}:{opt.id}"
+                if aid not in placements:
+                    continue
+                day_i, start, room_id = placements[aid]
+                fac = fac_by_id[opt.faculty_id]
+                room = room_by_id[room_id]
+                out.append(
+                    Assignment(
+                        id=aid,
+                        source="elective",
+                        subject=opt.subject,
+                        kind="elective",
+                        day=days[day_i],
+                        period=start,
+                        duration=basket.duration,
+                        faculty_id=opt.faculty_id,
+                        faculty_name=fac.name,
+                        room_id=room_id,
+                        room_name=room.name,
+                        basket_id=basket.id,
+                        option_id=opt.id,
+                        session_index=s,
+                    )
+                )
+
+    for fx in ds.fixed_classes:
+        out.append(
+            Assignment(
+                id=fx.id,
+                source="fixed",
+                subject=fx.title,
+                kind="fixed",
+                day=fx.day,
+                period=fx.period,
+                duration=fx.duration,
+                division_id=fx.division_id,
+                faculty_id=fx.faculty_id,
+                faculty_name=fac_by_id[fx.faculty_id].name if fx.faculty_id else None,
+                room_id=fx.room_id,
+                room_name=room_by_id[fx.room_id].name if fx.room_id else None,
+            )
+        )
+
+    return out
+
+
+def canonicalize_placements(
+    ds: CollegeDataset,
+    placements: dict[str, tuple[int, int, str]],
+) -> dict[str, tuple[int, int, str]]:
+    """Relabel interchangeable weekly sessions into ascending time order.
+
+    The solver breaks symmetry by ordering t0 < t1 < ... for the sessions of
+    one course/basket. A heuristic placement can be relabelled without changing
+    the schedule, so hints and model constraints agree.
+    """
+    out = dict(placements)
+    for course in ds.courses:
+        if course.sessions_per_week <= 1:
+            continue
+        ids = [f"{course.id}#s{s}" for s in range(course.sessions_per_week)]
+        items = sorted((out[i] for i in ids if i in out), key=lambda x: (x[0], x[1]))
+        for i, val in zip(ids, items):
+            out[i] = val
+    for basket in ds.baskets:
+        if basket.sessions_per_week <= 1:
+            continue
+        entries: list[dict[str, tuple[int, int, str]]] = []
+        for s in range(basket.sessions_per_week):
+            key = f"{basket.id}#s{s}"
+            entry = {}
+            for opt in basket.options:
+                aid = f"{key}:{opt.id}"
+                if aid in out:
+                    entry[opt.id] = out[aid]
+            if entry:
+                entries.append(entry)
+        entries.sort(key=lambda e: (next(iter(e.values()))[0], next(iter(e.values()))[1]))
+        for s, entry in enumerate(entries):
+            key = f"{basket.id}#s{s}"
+            for opt_id, val in entry.items():
+                out[f"{key}:{opt_id}"] = val
+    return out
 
 
 class TimetableSolver:
@@ -116,6 +248,16 @@ class TimetableSolver:
         days = ds.grid.days
         D = len(days)
         slots_per_week = D * P
+
+        # ---- warm start: a valid greedy schedule (skipped when pinning) ----
+        hint: dict[str, tuple[int, int, str]] | None = None
+        if not pins:
+            try:
+                hint = canonicalize_placements(
+                    ds, greedy_schedule(ds, seeds=range(60), weights=self.weights)
+                )
+            except RuntimeError:
+                hint = None
 
         model = cp_model.CpModel()
 
@@ -384,6 +526,7 @@ class TimetableSolver:
                     model.Add(sum(terms) <= 1)
 
         # ----------------------------------------------------- rooms used
+        fixed_room_ids = {fx.room_id for fx in ds.fixed_classes if fx.room_id}
         room_used_vars: dict[str, Any] = {}
         for r in ds.rooms:
             choices = room_choice_bools.get(r.id, [])
@@ -392,11 +535,14 @@ class TimetableSolver:
             used = model.NewBoolVar(f"room_used_{_n(r.id)}")
             for rb in choices:
                 model.Add(used >= rb)
+            if r.id in fixed_room_ids:
+                model.Add(used == 1)
             room_used_vars[r.id] = used
 
         # ----------------------------------------- faculty daily load limits
         target_daily = 2
         excess_vars: list[Any] = []
+        excess_meta: list[tuple[Any, str, int]] = []
         for fac in ds.faculty:
             limit = min(fac.max_per_day, ds.constraints.max_faculty_periods_per_day)
             sources = faculty_sources.get(fac.id, [])
@@ -425,6 +571,7 @@ class TimetableSolver:
                     ex = model.NewIntVar(0, P, f"ex_{_n(fac.id)}_{d}")
                     model.Add(ex >= total - target_daily)
                     excess_vars.append(ex)
+                    excess_meta.append((ex, fac.id, d))
 
         # --------------------------------------------- calendar busy helpers
         def build_busy(sources: list[dict], prefix: str) -> dict[int, Any]:
@@ -462,8 +609,20 @@ class TimetableSolver:
             model.AddMaxEquality(v, [a, b])
             return v
 
-        def add_gap_vars(busy: dict[int, Any], prefix: str) -> list[Any]:
-            holes: list[Any] = []
+        def add_gap_vars(
+            busy: dict[int, Any],
+            prefix: str,
+            calendar_key: str,
+            meta: list[tuple[Any, str, int, int, list[int]]],
+        ) -> list[tuple[Any, int]]:
+            """Exact gap indicators with length weights.
+
+            A gap is a maximal free interval strictly between two busy periods
+            inside one teaching block (lunch never counts). Every candidate
+            interval [a, b] gets one BoolVar forced to 1 iff left & right are
+            busy and every slot inside is free.
+            """
+            holes: list[tuple[Any, int]] = []
             for d in range(D):
                 base = d * P
                 for block in teaching_blocks(ds):
@@ -471,49 +630,57 @@ class TimetableSolver:
                     if n < 3:
                         continue
                     busy_block = [busy[base + (p - 1)] for p in block]
-                    before: list[Any] = [0] * n
-                    for i in range(1, n):
-                        before[i] = or2(before[i - 1], busy_block[i - 1], f"{prefix}_bef_{d}_{i}")
-                    after: list[Any] = [0] * n
-                    for i in range(n - 2, -1, -1):
-                        after[i] = or2(after[i + 1], busy_block[i + 1], f"{prefix}_aft_{d}_{i}")
-                    for i in range(1, n - 1):
-                        bf, af, bs = before[i], after[i], busy_block[i]
-                        if isinstance(bf, int) and bf == 0:
-                            continue
-                        if isinstance(af, int) and af == 0:
-                            continue
-                        if isinstance(bs, int) and bs == 1:
-                            continue
-                        hole = model.NewBoolVar(f"{prefix}_hole_{d}_{i}")
-                        model.Add(hole <= bf)
-                        model.Add(hole <= af)
-                        model.Add(hole <= 1 - bs)
-                        model.Add(hole >= bf + af - bs - 1)
-                        holes.append(hole)
+                    abs_slots = [base + (p - 1) for p in block]
+                    for a in range(1, n - 1):
+                        for b in range(a, n - 1):
+                            left = busy_block[a - 1]
+                            right = busy_block[b + 1]
+                            if isinstance(left, int) and left == 0:
+                                continue
+                            if isinstance(right, int) and right == 0:
+                                continue
+                            inner = busy_block[a : b + 1]
+                            if any(isinstance(x, int) and x == 1 for x in inner):
+                                continue
+                            g = model.NewBoolVar(f"{prefix}_gap_{d}_{a}_{b}")
+                            model.Add(g <= left)
+                            model.Add(g <= right)
+                            for x in inner:
+                                model.Add(g <= 1 - x)
+                            model.Add(g >= left + right - sum(inner) - 1)
+                            holes.append((g, b - a + 1))
+                            meta.append(
+                                (g, calendar_key, abs_slots[a - 1], abs_slots[b + 1], abs_slots[a:b + 1])
+                            )
             return holes
 
+        # Student calendars only: gap optimisation is about the student day.
         student_busy: dict[str, dict[int, Any]] = {}
-        student_holes: list[Any] = []
+        student_gaps: list[tuple[Any, int]] = []
+        gap_meta: list[tuple[Any, str, int, int, list[int]]] = []
         for g_key in student_groups(ds):
             busy = build_busy(group_sources.get(g_key, []), f"sg_{_n(g_key)}")
             student_busy[g_key] = busy
-            student_holes.extend(add_gap_vars(busy, f"sg_{_n(g_key)}"))
+            student_gaps.extend(add_gap_vars(busy, f"sg_{_n(g_key)}", g_key, gap_meta))
 
-        faculty_busy: dict[str, dict[int, Any]] = {}
-        faculty_holes: list[Any] = []
-        for fac in ds.faculty:
-            busy = build_busy(faculty_sources.get(fac.id, []), f"fc_{_n(fac.id)}")
-            faculty_busy[fac.id] = busy
-            faculty_holes.extend(add_gap_vars(busy, f"fc_{_n(fac.id)}"))
+        # soft preference: fewer classes in the last two periods of the day
+        late_terms: list[Any] = []
+        if self.weights.get("late_classes", 0) > 0:
+            for g_key, busy in student_busy.items():
+                for d in range(D):
+                    base = d * P
+                    for p in range(max(1, P - 1), P + 1):
+                        v = busy[base + (p - 1)]
+                        if not (isinstance(v, int) and v == 0):
+                            late_terms.append(v)
 
         # ---------------------------------------- soft consecutive-period cap
         consec_slacks: list[Any] = []
+        slack_meta: list[tuple[Any, str, list[int]]] = []
         window = ds.constraints.max_consecutive_periods + 1
         if self.weights.get("consecutive", 0) > 0:
-            calendars = [(f"sg_{_n(g)}", student_busy[g]) for g in student_groups(ds)]
-            calendars += [(f"fc_{_n(f.id)}", faculty_busy[f.id]) for f in ds.faculty]
-            for prefix, busy in calendars:
+            for g_key, busy in student_busy.items():
+                prefix = f"sg_{_n(g_key)}"
                 for d in range(D):
                     base = d * P
                     for block in teaching_blocks(ds):
@@ -528,6 +695,77 @@ class TimetableSolver:
                             slack = model.NewBoolVar(f"{prefix}_sl_{d}_{start}_{block[0]}")
                             model.Add(sum(terms) <= window - 1 + slack)
                             consec_slacks.append(slack)
+                            slack_meta.append((slack, g_key, chunk))
+
+        # ------------------------------------------------------------ warm-start hints
+        if hint:
+            for h in core_handles:
+                if h["id"] not in hint:
+                    continue
+                day_i, start, room = hint[h["id"]]
+                t_val = day_i * P + (start - 1)
+                if t_val not in h["bools"]:
+                    continue
+                model.AddHint(h["t"], t_val)
+                for v, b in h["bools"].items():
+                    model.AddHint(b, 1 if v == t_val else 0)
+                for rid, rb in h["room_bools"].items():
+                    model.AddHint(rb, 1 if rid == room else 0)
+
+            for h in basket_handles:
+                for idx, (opt, room_bools) in enumerate(h["options"]):
+                    aid = f"{h['key']}:{opt.id}"
+                    if aid not in hint:
+                        continue
+                    day_i, start, room = hint[aid]
+                    t_val = day_i * P + (start - 1)
+                    if idx == 0 and t_val in h["bools"]:
+                        model.AddHint(h["t"], t_val)
+                        for v, b in h["bools"].items():
+                            model.AddHint(b, 1 if v == t_val else 0)
+                    for rid, rb in room_bools.items():
+                        model.AddHint(rb, 1 if rid == room else 0)
+
+            # ---- complete the hint on derived variables ----
+            hint_assignments = assignments_from_placements(ds, hint)
+            hint_occ: dict[str, set[int]] = defaultdict(set)
+            hint_fac_load: dict[tuple[str, int], int] = defaultdict(int)
+            for a in hint_assignments:
+                d_i = days.index(a.day)
+                slots = {d_i * P + (a.period - 1) + o for o in range(a.duration)}
+                for g in assignment_student_groups(ds, a):
+                    hint_occ[g].update(slots)
+                if a.faculty_id:
+                    hint_fac_load[(a.faculty_id, d_i)] += a.duration
+
+            for g_key, busy in student_busy.items():
+                occ = hint_occ.get(g_key, set())
+                for u, v in busy.items():
+                    if not isinstance(v, int):
+                        model.AddHint(v, 1 if u in occ else 0)
+
+            for g_var, g_key, left_slot, right_slot, inner_slots in gap_meta:
+                occ = hint_occ.get(g_key, set())
+                val = (
+                    1
+                    if left_slot in occ
+                    and right_slot in occ
+                    and all(s not in occ for s in inner_slots)
+                    else 0
+                )
+                model.AddHint(g_var, val)
+
+            for slack_var, g_key, chunk in slack_meta:
+                occ = hint_occ.get(g_key, set())
+                model.AddHint(slack_var, 1 if all(s in occ for s in chunk) else 0)
+
+            hint_rooms = {room for (_, _, room) in hint.values()} | fixed_room_ids
+            for rid, used_var in room_used_vars.items():
+                model.AddHint(used_var, 1 if rid in hint_rooms else 0)
+
+            for ex_var, fac_id, d_i in excess_meta:
+                load = hint_fac_load.get((fac_id, d_i), 0)
+                model.AddHint(ex_var, max(0, load - target_daily))
 
         # -------------------------------------------------------------- objective
         w = self.weights
@@ -540,8 +778,11 @@ class TimetableSolver:
             for v in vars_list:
                 obj_terms.append(coeff * v)
 
-        add_weighted(student_holes, w["student_gaps"])
-        add_weighted(faculty_holes, w["faculty_gaps"])
+        coeff = int(round(w["student_gaps"] * 10))
+        if coeff:
+            for g_var, length in student_gaps:
+                obj_terms.append(coeff * length * g_var)
+        add_weighted(late_terms, w.get("late_classes", 0))
         add_weighted(list(room_used_vars.values()), w["rooms_used"])
         add_weighted(excess_vars, w["faculty_excess"])
         add_weighted(consec_slacks, w["consecutive"])
@@ -554,9 +795,33 @@ class TimetableSolver:
         solver.parameters.max_time_in_seconds = self.time_limit
         solver.parameters.random_seed = self.random_seed
         solver.parameters.num_search_workers = 8
+        solver.parameters.cp_model_presolve = False
         status = solver.Solve(model)
 
-        if status not in (cp_model.OPTIMAL, cp_model.FEASIBLE):
+        # --------------------------------------------------------- extract
+        placements: dict[str, tuple[int, int, str]] = {}
+        used_hint_fallback = False
+
+        if status in (cp_model.OPTIMAL, cp_model.FEASIBLE):
+            for h in core_handles:
+                t_val = next(v for v, b in h["bools"].items() if solver.Value(b) == 1)
+                day_idx, start0 = divmod(t_val, P)
+                room = next(
+                    rid for rid, rb in h["room_bools"].items() if solver.Value(rb) == 1
+                )
+                placements[h["id"]] = (day_idx, start0 + 1, room)
+            for h in basket_handles:
+                t_val = next(v for v, b in h["bools"].items() if solver.Value(b) == 1)
+                day_idx, start0 = divmod(t_val, P)
+                for opt, room_bools in h["options"]:
+                    room = next(
+                        rid for rid, rb in room_bools.items() if solver.Value(rb) == 1
+                    )
+                    placements[f"{h['key']}:{opt.id}"] = (day_idx, start0 + 1, room)
+        elif status == cp_model.UNKNOWN and hint is not None:
+            placements = dict(hint)
+            used_hint_fallback = True
+        else:
             status_name = solver.StatusName(status)
             raise SolverError(
                 "No feasible timetable found "
@@ -564,87 +829,14 @@ class TimetableSolver:
                 "fixed classes, faculty availability, or lab block requirements."
             )
 
-        # --------------------------------------------------------- extract
-        assignments: list[Assignment] = []
-
-        for h in core_handles:
-            t_val = next(v for v, b in h["bools"].items() if solver.Value(b) == 1)
-            day_idx = t_val // P
-            start = t_val % P + 1
-            chosen = next(rid for rid, rb in h["room_bools"].items() if solver.Value(rb) == 1)
-            course: Course = h["course"]
-            fac = fac_by_id[course.faculty_id]
-            room = room_by_id[chosen]
-            assignments.append(
-                Assignment(
-                    id=h["id"],
-                    source="core",
-                    subject=course.subject,
-                    kind=course.kind,
-                    day=days[day_idx],
-                    period=start,
-                    duration=course.duration,
-                    division_id=course.division_id,
-                    batch=course.batch,
-                    faculty_id=course.faculty_id,
-                    faculty_name=fac.name,
-                    room_id=chosen,
-                    room_name=room.name,
-                    course_id=course.id,
-                    session_index=h["session_index"],
-                )
-            )
-
-        for h in basket_handles:
-            t_val = next(v for v, b in h["bools"].items() if solver.Value(b) == 1)
-            day_idx = t_val // P
-            start = t_val % P + 1
-            basket: Basket = h["basket"]
-            for opt, room_bools in h["options"]:
-                chosen = next(rid for rid, rb in room_bools.items() if solver.Value(rb) == 1)
-                fac = fac_by_id[opt.faculty_id]
-                room = room_by_id[chosen]
-                assignments.append(
-                    Assignment(
-                        id=f"{h['key']}:{opt.id}",
-                        source="elective",
-                        subject=opt.subject,
-                        kind="elective",
-                        day=days[day_idx],
-                        period=start,
-                        duration=basket.duration,
-                        faculty_id=opt.faculty_id,
-                        faculty_name=fac.name,
-                        room_id=chosen,
-                        room_name=room.name,
-                        basket_id=basket.id,
-                        option_id=opt.id,
-                        session_index=h["session_index"],
-                    )
-                )
-
-        for fx in ds.fixed_classes:
-            assignments.append(
-                Assignment(
-                    id=fx.id,
-                    source="fixed",
-                    subject=fx.title,
-                    kind="fixed",
-                    day=fx.day,
-                    period=fx.period,
-                    duration=fx.duration,
-                    division_id=fx.division_id,
-                    faculty_id=fx.faculty_id,
-                    faculty_name=fac_by_id[fx.faculty_id].name if fx.faculty_id else None,
-                    room_id=fx.room_id,
-                    room_name=room_by_id[fx.room_id].name if fx.room_id else None,
-                )
-            )
-
+        assignments = assignments_from_placements(ds, placements)
         metrics = compute_metrics(ds, assignments)
+        name = PROFILE_LABELS.get(self.profile, self.profile)
+        if used_hint_fallback:
+            name = f"{name} (heuristic)"
         return Timetable(
             id=uuid4().hex[:12],
-            name=PROFILE_LABELS.get(self.profile, self.profile),
+            name=name,
             profile=self.profile,
             created_at=datetime.now(timezone.utc).isoformat(),
             assignments=assignments,
