@@ -1,0 +1,103 @@
+// Typed client for the KramaGrid REST API.
+import type {
+  Dataset,
+  FeasibilityReport,
+  GenerateResponse,
+  MetaResponse,
+  MoveResponse,
+  ScheduleSummary,
+  Timetable,
+  VerifyResponse,
+} from './types';
+
+const BASE = '/api';
+
+export class ApiError extends Error {
+  status: number;
+  detail: unknown;
+
+  constructor(status: number, message: string, detail?: unknown) {
+    super(message);
+    this.status = status;
+    this.detail = detail;
+  }
+}
+
+async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  const headers: Record<string, string> = {};
+  if (init?.body) headers['Content-Type'] = 'application/json';
+  const res = await fetch(`${BASE}${path}`, { ...init, headers });
+  if (!res.ok) {
+    let detail: unknown = res.statusText;
+    try {
+      const data = await res.json();
+      detail = data.detail ?? data;
+    } catch {
+      /* keep statusText */
+    }
+    const message =
+      typeof detail === 'string'
+        ? detail
+        : (detail as { message?: string })?.message ?? JSON.stringify(detail);
+    throw new ApiError(res.status, message, detail);
+  }
+  return (await res.json()) as T;
+}
+
+export const getMeta = () => request<MetaResponse>('/meta');
+
+export const getDataset = () => request<Dataset>('/dataset');
+
+export const validateDataset = (dataset?: Dataset) =>
+  request<FeasibilityReport>('/validate', {
+    method: 'POST',
+    body: dataset ? JSON.stringify(dataset) : undefined,
+  });
+
+export const resetDataset = () =>
+  request<{ dataset: Dataset; feasibility: FeasibilityReport }>('/dataset/reset', {
+    method: 'POST',
+  });
+
+export interface GenerateOptions {
+  profiles?: string[];
+  time_limit?: number;
+}
+
+export const generateSchedules = (opts: GenerateOptions = {}) =>
+  request<GenerateResponse>('/generate', {
+    method: 'POST',
+    body: JSON.stringify(opts),
+  });
+
+export const listSchedules = () =>
+  request<{ schedules: ScheduleSummary[] }>('/schedules');
+
+export const getSchedule = (id: string) => request<Timetable>(`/schedules/${id}`);
+
+export const verifySchedule = (id: string) =>
+  request<VerifyResponse>(`/schedules/${id}/verify`);
+
+export const publishSchedule = (id: string) =>
+  request<Timetable>(`/schedules/${id}/publish`, { method: 'POST' });
+
+export const deleteSchedule = (id: string) =>
+  request<{ deleted: boolean }>(`/schedules/${id}`, { method: 'DELETE' });
+
+export interface MovePayload {
+  assignment_id: string;
+  day: string;
+  period: number;
+  room_id: string;
+  resolve?: boolean;
+  time_limit?: number;
+}
+
+export const moveAssignment = (scheduleId: string, payload: MovePayload) =>
+  request<MoveResponse>(`/schedules/${scheduleId}/move`, {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+
+export const exportUrl = (scheduleId: string, kind: 'xlsx' | 'csv') =>
+  `${BASE}/schedules/${scheduleId}/export.${kind}`;
