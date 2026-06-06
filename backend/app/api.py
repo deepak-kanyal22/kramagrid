@@ -20,6 +20,7 @@ from .models import (
     Violation,
 )
 from .scorer import compute_metrics
+from .suggest import find_valid_placements
 from .solver import (
     PROFILE_LABELS,
     PROFILE_ORDER,
@@ -60,6 +61,18 @@ class MoveResponse(BaseModel):
     valid: bool
     violations: list[Violation] = []
     schedule: Timetable | None = None
+
+
+class Placement(BaseModel):
+    day: str
+    period: int
+    room_id: str
+    room_name: str | None = None
+
+
+class WhereCanThisGoResponse(BaseModel):
+    assignment_id: str
+    placements: list[Placement]
 
 
 # ---------------------------------------------------------------------------
@@ -229,6 +242,23 @@ def verify_schedule(schedule_id: str) -> dict:
     tt = _get_or_404(schedule_id)
     violations = verify_timetable(ds, tt.assignments)
     return {"valid": not violations, "violations": [v.model_dump() for v in violations]}
+
+
+@router.get(
+    "/schedules/{schedule_id}/where-can-this-go/{assignment_id}",
+    response_model=WhereCanThisGoResponse,
+)
+def where_can_this_go(schedule_id: str, assignment_id: str) -> WhereCanThisGoResponse:
+    """Every valid (day, period, room) placement for one assignment."""
+    ds = load_active()
+    tt = _get_or_404(schedule_id)
+    if not any(a.id == assignment_id for a in tt.assignments):
+        raise HTTPException(status_code=404, detail=f"Assignment '{assignment_id}' not found")
+    placements = find_valid_placements(ds, tt.assignments, assignment_id)
+    return WhereCanThisGoResponse(
+        assignment_id=assignment_id,
+        placements=[Placement(**p) for p in placements],
+    )
 
 
 @router.get("/schedules/{schedule_id}/view")
