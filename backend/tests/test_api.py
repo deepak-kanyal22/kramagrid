@@ -285,3 +285,22 @@ def test_exports_xlsx_and_csv(client, generated):
     text = csv.text
     assert text.startswith("id,day,period,duration,subject,kind")
     assert "CSE-3A-DBMS-LEC#s0" in text
+
+
+def test_where_can_this_go_endpoint(client, generated):
+    sid = generated["id"]
+    aid = "CSE-3A-DM-LEC#s0"
+    r = client.get(f"/api/schedules/{sid}/where-can-this-go/{aid}")
+    assert r.status_code == 200
+    body = r.json()
+    assert body["assignment_id"] == aid
+    assert isinstance(body["placements"], list) and len(body["placements"]) > 0
+    p = body["placements"][0]
+    assert set(p.keys()) >= {"day", "period", "room_id", "room_name"}
+
+    missing = client.get(f"/api/schedules/{sid}/where-can-this-go/NOPE#s0")
+    assert missing.status_code == 404
+
+    fixed = client.get(f"/api/schedules/{sid}/where-can-this-go/FX-1")
+    assert fixed.status_code == 200
+    assert fixed.json()["placements"] == []
