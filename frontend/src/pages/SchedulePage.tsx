@@ -1,0 +1,355 @@
+import { useEffect, useMemo, useState } from 'react';
+import { Link, useNavigate, useParams } from 'react-router-dom';
+import {
+  ApiError,
+  deleteSchedule,
+  exportUrl,
+  getSchedule,
+  moveAssignment,
+  publishSchedule,
+  verifySchedule,
+} from '../api';
+import MetricsGrid from '../components/MetricsGrid';
+import TimetableGrid from '../components/TimetableGrid';
+import {
+  eligibleRoomsForAssignment,
+  filterAssignments,
+  profileTitle,
+  statusInfo,
+  type ViewBy,
+} from '../helpers';
+import { useDataset } from '../hooks';
+import type { Assignment, MoveResponse, Timetable, Violation } from '../types';
+
+export default function SchedulePage() {
+  const { id } = useParams<{ id: string }>();
+  const navigate = useNavigate();
+  const { dataset } = useDataset();
+
+  const [schedule, setSchedule] = useState<Timetable | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  const [viewBy, setViewBy] = useState<ViewBy>('division');
+  const [target, setTarget] = useState('');
+  const [resolve, setResolve] = useState(false);
+
+  const [busy, setBusy] = useState(false);
+  const [verifyBusy, setVerifyBusy] = useState(false);
+  const [message, setMessage] = useState<string | null>(null);
+  const [violations, setViolations] = useState<Violation[]>([]);
+  const [verification, setVerification] = useState<{
+    checked: boolean;
+    valid: boolean;
+    violations: Violation[];
+  }>({ checked: false, valid: true, violations: [] });
+
+  useEffect(() => {
+    if (!id) return;
+    setLoading(true);
+    setSchedule(null);
+    setMessage(null);
+    setViolations([]);
+    setVerification({ checked: false, valid: true, violations: [] });
+    getSchedule(id)
+      .then((s) => {
+        setSchedule(s);
+        setError(null);
+      })
+      .catch((e: unknown) => setError(e instanceof Error ? e.message : 'Failed to load schedule'))
+      .finally(() => setLoading(false));
+  }, [id]);
+
+  const options = useMemo(() => {
+    if (!dataset) return [] as { id: string; label: string }[];
+    if (viewBy === 'division') {
+      return dataset.divisions.map((d) => ({ id: d.id, label: `${d.id} — ${d.name}` }));
+    }
+    if (viewBy === 'faculty') {
+      return dataset.faculty.map((f) => ({ id: f.id, label: `${f.name} (${f.department})` }));
+    }
+    if (viewBy === 'room') {
+      return dataset.rooms.map((r) => ({ id: r.id, label: `${r.id} — ${r.name}` }));
+    }
+    return dataset.baskets.map((b) => ({ id: b.id, label: `${b.id} — ${b.name}` }));
+  }, [dataset, viewBy]);
+
+  useEffect(() => {
+    if (options.length > 0 && !options.some((o) => o.id === target)) {
+      setTarget(options[0].id);
+    }
+  }, [options, target]);
+
+  const filtered = useMemo(() => {
+    if (!schedule) return [];
+    return filterAssignments(schedule.assignments, viewBy, target);
+  }, [schedule, viewBy, target]);
+
+  function applyResponse(resp: MoveResponse, label: string) {
+    if (resp.valid && resp.schedule) {
+      setSchedule(resp.schedule);
+      setMessage(`${label} — saved as version ${resp.schedule.version}.`);
+      setViolations([]);
+      setVerification({ checked: true, valid: true, violations: [] });
+    } else {
+      setViolations(resp.violations);
+      setMessage(`${label} — ${resp.violations.length} conflict(s) found.`);
+    }
+  }
+
+  async function handleMove(primary: Assignment, day: string, period: number) {
+    if (!id || !dataset || busy) return;
+    setBusy(true);
+    setMessage(null);
+    setViolations([]);
+    try {
+      if (primary.source === 'elective') {
+        const resp = await moveAssignment(id, {
+          assignment_id: primary.id,
+          day,
+          period,
+          room_id: primary.room_id ?? '',
+          resolve: false,
+        });
+        applyResponse(resp, `Moved "${primary.subject}" to ${day} period ${period}`);
+        return;
+      }
+
+      const rooms = eligibleRoomsForAssignment(dataset, primary);
+      if (resolve) {
+        const roomId =
+          primary.room_id && rooms.some((r) => r.id === primary.room_id)
+            ? primary.room_id
+            : rooms[0]?.id ?? primary.room_id ?? '';
+        const resp = await moveAssignment(id, {
+          assignment_id: primary.id,
+          day,
+          period,
+          room_id: roomId,
+          resolve: true,
+          time_limit: 2,
+        });
+        applyResponse(
+          resp,
+          `Moved "${primary.subject}" to ${day} period ${period} and re-solved around it`,
+        );
+        return;
+      }
+
+      const ordered: string[] = [];
+      if (primary.room_id) ordered.push(primary.room_id);
+      for (const r of rooms) if (!ordered.includes(r.id)) ordered.push(r.id);
+      if (ordered.length === 0) ordered.push(primary.room_id ?? '');
+
+      let last: MoveResponse | null = null;
+      for (const roomId of ordered) {
+        const resp = await moveAssignment(id, {
+          assignment_id: primary.id,
+          day,
+          period,
+          room_id: roomId,
+          resolve: false,
+        });
+        last = resp;
+        if (resp.valid && resp.schedule) {
+          applyResponse(resp, `Moved "${primary.subject}" to ${day} period ${period} (room ${roomId})`);
+          return;
+        }
+      }
+      if (last) applyResponse(last, `Could not move "${primary.subject}" to ${day} period ${period}`);
+    } catch (e) {
+      if (e instanceof ApiError) setMessage(e.message);
+      else setMessage(e instanceof Error ? e.message : 'Move failed');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleVerify() {
+    if (!id) return;
+    setVerifyBusy(true);
+    try {
+      const res = await verifySchedule(id);
+      setVerification({ checked: true, valid: res.valid, violations: res.violations });
+      setMessage(
+        res.valid
+          ? 'Independent verifier: 0 violations — schedule is valid.'
+          : `Independent verifier found ${res.violations.length} violation(s).`,
+      );
+    } catch (e) {
+      setMessage(e instanceof Error ? e.message : 'Verification failed');
+    } finally {
+      setVerifyBusy(false);
+    }
+  }
+
+  async function handlePublish() {
+    if (!id) return;
+    try {
+      const tt = await publishSchedule(id);
+      setSchedule(tt);
+      setMessage('Published — this timetable is now the live schedule for students.');
+    } catch (e) {
+      setMessage(e instanceof Error ? e.message : 'Publish failed');
+    }
+  }
+
+  async function handleDelete() {
+    if (!id) return;
+    if (!window.confirm('Delete this schedule permanently?')) return;
+    try {
+      await deleteSchedule(id);
+      navigate('/schedules');
+    } catch (e) {
+      setMessage(e instanceof Error ? e.message : 'Delete failed');
+    }
+  }
+
+  if (loading) return <div className="alert">Loading schedule…</div>;
+  if (error) return <div className="alert alert-error">{error}</div>;
+  if (!schedule || !dataset) return <div className="alert">Schedule not found.</div>;
+
+  const status = statusInfo(schedule.status);
+
+  return (
+    <div className="stack">
+      <div className="sched-head">
+        <div className="sched-title">
+          <Link to="/schedules" className="muted" style={{ fontSize: '0.85rem' }}>
+            ← All schedules
+          </Link>
+          <h1>{schedule.name}</h1>
+          <div className="row">
+            <span className="badge badge-purple">{profileTitle(schedule.profile)}</span>
+            <span className={`badge ${status.cls}`}>{status.label}</span>
+            <span className="badge">v{schedule.version}</span>
+            {schedule.metrics && (
+              <span className="badge badge-blue">score {schedule.metrics.score}</span>
+            )}
+            <span className="faint mono">{schedule.id}</span>
+          </div>
+        </div>
+        <div className="sched-actions">
+          <button className="btn btn-sm" onClick={handleVerify} disabled={verifyBusy}>
+            {verifyBusy ? 'Verifying…' : 'Verify now'}
+          </button>
+          <button
+            className="btn btn-primary btn-sm"
+            onClick={handlePublish}
+            disabled={schedule.status === 'published'}
+          >
+            {schedule.status === 'published' ? 'Published ✓' : 'Publish'}
+          </button>
+          <a className="btn btn-sm" href={exportUrl(schedule.id, 'xlsx')}>
+            Export Excel
+          </a>
+          <a className="btn btn-sm" href={exportUrl(schedule.id, 'csv')}>
+            CSV
+          </a>
+          <button className="btn btn-danger btn-sm" onClick={handleDelete}>
+            Delete
+          </button>
+        </div>
+      </div>
+
+      {schedule.metrics && (
+        <div className="card">
+          <MetricsGrid metrics={schedule.metrics} />
+        </div>
+      )}
+
+      {message && (
+        <div className={`alert ${verification.checked && verification.valid && violations.length === 0 ? 'alert-success' : 'alert-warning'}`}>
+          {message}
+        </div>
+      )}
+
+      {verification.checked && !verification.valid && verification.violations.length > 0 && (
+        <div className="alert alert-error">
+          <b>Verifier violations:</b>
+          <ul className="violation-list">
+            {verification.violations.map((v, i) => (
+              <li key={i}>{v.message}</li>
+            ))}
+          </ul>
+        </div>
+      )}
+
+      {violations.length > 0 && (
+        <div className="alert alert-error">
+          <b>Conflicts with this move:</b>
+          <ul className="violation-list">
+            {violations.map((v, i) => (
+              <li key={i}>{v.message}</li>
+            ))}
+          </ul>
+        </div>
+      )}
+
+      <div className="card">
+        <div className="tt-toolbar">
+          <div className="row">
+            <div className="segmented">
+              {(['division', 'faculty', 'room', 'basket'] as ViewBy[]).map((v) => (
+                <button
+                  key={v}
+                  className={viewBy === v ? 'active' : ''}
+                  onClick={() => setViewBy(v)}
+                >
+                  {v[0].toUpperCase() + v.slice(1)}
+                </button>
+              ))}
+            </div>
+            <label className="field">
+              <select value={target} onChange={(e) => setTarget(e.target.value)}>
+                {options.map((o) => (
+                  <option key={o.id} value={o.id}>
+                    {o.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
+          <label
+            className="checkbox"
+            title="Pin the moved class and let CP-SAT rebuild the rest of the timetable around it"
+          >
+            <input
+              type="checkbox"
+              checked={resolve}
+              onChange={(e) => setResolve(e.target.checked)}
+            />
+            Re-solve with CP-SAT around the move
+          </label>
+        </div>
+
+        {busy && (
+          <div className="alert alert-warning mb-16">
+            <span className="spinner" style={{ display: 'inline-block', verticalAlign: -4 }} />{' '}
+            {resolve ? 'Re-solving around your move…' : 'Checking move…'}
+          </div>
+        )}
+
+        <TimetableGrid
+          dataset={dataset}
+          assignments={filtered}
+          editable
+          busy={busy}
+          onMove={handleMove}
+        />
+
+        <div className="legend">
+          <span><span className="dot dot-lecture" />Lecture</span>
+          <span><span className="dot dot-lab" />Lab (2 periods)</span>
+          <span><span className="dot dot-elective" />NEP elective basket</span>
+          <span><span className="dot dot-fixed" />Fixed class</span>
+        </div>
+        <p className="faint mt-8" style={{ fontSize: '0.8rem' }}>
+          Drag any class onto an empty slot to move it. Every move is validated by the independent
+          verifier; enable “Re-solve” to pin the moved class and let CP-SAT rebuild everything else
+          around it. Elective baskets move as a group.
+        </p>
+      </div>
+    </div>
+  );
+}
