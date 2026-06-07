@@ -8,6 +8,7 @@ import {
   moveAssignment,
   publishSchedule,
   verifySchedule,
+  whereCanThisGo,
 } from '../api';
 import MetricsGrid from '../components/MetricsGrid';
 import TimetableGrid from '../components/TimetableGrid';
@@ -36,6 +37,12 @@ export default function SchedulePage() {
 
   const [busy, setBusy] = useState(false);
   const [verifyBusy, setVerifyBusy] = useState(false);
+  const [suggest, setSuggest] = useState<{
+    selected: Assignment;
+    slots: Set<string>;
+    rooms: Map<string, string>;
+  } | null>(null);
+  const [suggestBusy, setSuggestBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [violations, setViolations] = useState<Violation[]>([]);
   const [verification, setVerification] = useState<{
@@ -50,6 +57,7 @@ export default function SchedulePage() {
     setSchedule(null);
     setMessage(null);
     setViolations([]);
+    setSuggest(null);
     setVerification({ checked: false, valid: true, violations: [] });
     getSchedule(id)
       .then((s) => {
@@ -80,6 +88,10 @@ export default function SchedulePage() {
     }
   }, [options, target]);
 
+  useEffect(() => {
+    setSuggest(null);
+  }, [viewBy, target]);
+
   const filtered = useMemo(() => {
     if (!schedule) return [];
     return filterAssignments(schedule.assignments, viewBy, target);
@@ -97,18 +109,24 @@ export default function SchedulePage() {
     }
   }
 
-  async function handleMove(primary: Assignment, day: string, period: number) {
+  async function handleMove(
+    primary: Assignment,
+    day: string,
+    period: number,
+    roomHint?: string,
+  ) {
     if (!id || !dataset || busy) return;
     setBusy(true);
     setMessage(null);
     setViolations([]);
+    setSuggest(null);
     try {
       if (primary.source === 'elective') {
         const resp = await moveAssignment(id, {
           assignment_id: primary.id,
           day,
           period,
-          room_id: primary.room_id ?? '',
+          room_id: roomHint ?? primary.room_id ?? '',
           resolve: false,
         });
         applyResponse(resp, `Moved "${primary.subject}" to ${day} period ${period}`);
@@ -137,7 +155,8 @@ export default function SchedulePage() {
       }
 
       const ordered: string[] = [];
-      if (primary.room_id) ordered.push(primary.room_id);
+      if (roomHint) ordered.push(roomHint);
+      if (primary.room_id && !ordered.includes(primary.room_id)) ordered.push(primary.room_id);
       for (const r of rooms) if (!ordered.includes(r.id)) ordered.push(r.id);
       if (ordered.length === 0) ordered.push(primary.room_id ?? '');
 
@@ -163,6 +182,39 @@ export default function SchedulePage() {
     } finally {
       setBusy(false);
     }
+  }
+
+  async function handleSelect(primary: Assignment) {
+    if (!id) return;
+    if (suggest && suggest.selected.id === primary.id) {
+      setSuggest(null);
+      return;
+    }
+    setSuggestBusy(true);
+    setMessage(null);
+    try {
+      const res = await whereCanThisGo(id, primary.id);
+      const slots = new Set<string>();
+      const rooms = new Map<string, string>();
+      for (const p of res.placements) {
+        const key = `${p.day}|${p.period}`;
+        slots.add(key);
+        if (!rooms.has(key)) rooms.set(key, p.room_id);
+      }
+      setSuggest({ selected: primary, slots, rooms });
+    } catch (e) {
+      setMessage(e instanceof Error ? e.message : 'Could not compute placements');
+    } finally {
+      setSuggestBusy(false);
+    }
+  }
+
+  function handlePickSlot(day: string, period: number) {
+    if (!suggest) return;
+    const room = suggest.rooms.get(`${day}|${period}`);
+    const primary = suggest.selected;
+    setSuggest(null);
+    void handleMove(primary, day, period, room);
   }
 
   async function handleVerify() {
@@ -330,12 +382,33 @@ export default function SchedulePage() {
           </div>
         )}
 
+        {suggestBusy && <div className="alert mb-16">Finding valid slots…</div>}
+
+        {suggest && (
+          <div className="alert alert-success mb-16">
+            <div className="row" style={{ justifyContent: 'space-between' }}>
+              <span>
+                <b>{suggest.selected.subject}</b> — {suggest.slots.size} valid slot
+                {suggest.slots.size === 1 ? '' : 's'} highlighted in green. Click one to move it
+                there.
+              </span>
+              <button className="btn btn-sm" onClick={() => setSuggest(null)}>
+                Cancel
+              </button>
+            </div>
+          </div>
+        )}
+
         <TimetableGrid
           dataset={dataset}
           assignments={filtered}
           editable
-          busy={busy}
+          busy={busy || suggestBusy}
           onMove={handleMove}
+          selectedId={suggest?.selected.id ?? null}
+          feasibleSlots={suggest?.slots ?? null}
+          onSelect={handleSelect}
+          onPickSlot={handlePickSlot}
         />
 
         <div className="legend">
@@ -345,9 +418,10 @@ export default function SchedulePage() {
           <span><span className="dot dot-fixed" />Fixed class</span>
         </div>
         <p className="faint mt-8" style={{ fontSize: '0.8rem' }}>
-          Drag any class onto an empty slot to move it. Every move is validated by the independent
-          verifier; enable “Re-solve” to pin the moved class and let CP-SAT rebuild everything else
-          around it. Elective baskets move as a group.
+          Drag any class onto an empty slot, or click a class to highlight every valid slot in green
+          and click one to move it there. Every move is validated by the independent verifier;
+          enable “Re-solve” to pin the moved class and let CP-SAT rebuild everything else around it.
+          Elective baskets move as a group.
         </p>
       </div>
     </div>
