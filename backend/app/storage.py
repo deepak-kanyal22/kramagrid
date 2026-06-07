@@ -1,10 +1,15 @@
-"""SQLite persistence for generated timetables, versions and publish state."""
+"""SQLite persistence for generated timetables, versions and publish state.
+
+Every update to an existing timetable first snapshots the previous state
+into `schedule_versions`, so any edit can be inspected or rolled back.
+"""
 
 from __future__ import annotations
 
 import json
 import os
 import sqlite3
+from datetime import datetime, timezone
 from pathlib import Path
 
 from .models import Timetable
@@ -14,6 +19,10 @@ DEFAULT_DB_PATH = Path(__file__).resolve().parent.parent / "data" / "schedules.d
 
 def _db_path() -> str:
     return os.environ.get("KRAMAGRID_DB", str(DEFAULT_DB_PATH))
+
+
+def _now() -> str:
+    return datetime.now(timezone.utc).isoformat()
 
 
 def _connect() -> sqlite3.Connection:
@@ -36,6 +45,24 @@ def _connect() -> sqlite3.Connection:
         )
         """
     )
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS schedule_versions (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            schedule_id TEXT NOT NULL,
+            version INTEGER NOT NULL,
+            name TEXT NOT NULL,
+            profile TEXT NOT NULL,
+            created_at TEXT NOT NULL,
+            status TEXT NOT NULL,
+            score REAL,
+            metrics_json TEXT,
+            assignments_json TEXT NOT NULL,
+            saved_at TEXT NOT NULL,
+            UNIQUE(schedule_id, version)
+        )
+        """
+    )
     return conn
 
 
@@ -47,7 +74,7 @@ def _row_to_timetable(row: sqlite3.Row) -> Timetable:
         metrics = ScheduleMetrics.model_validate_json(row["metrics_json"])
     assignments = [Assignment.model_validate(a) for a in json.loads(row["assignments_json"])]
     return Timetable(
-        id=row["id"],
+        id=row["schedule_id"] if "schedule_id" in row.keys() else row["id"],
         name=row["name"],
         profile=row["profile"],
         created_at=row["created_at"],
@@ -58,9 +85,43 @@ def _row_to_timetable(row: sqlite3.Row) -> Timetable:
     )
 
 
+def _snapshot_current(conn: sqlite3.Connection, schedule_id: str) -> None:
+    """Copy the current schedule row into schedule_versions if it exists."""
+    row = conn.execute("SELECT * FROM schedules WHERE id = ?", (schedule_id,)).fetchone()
+    if row is None:
+        return
+    exists = conn.execute(
+        "SELECT 1 FROM schedule_versions WHERE schedule_id = ? AND version = ?",
+        (schedule_id, row["version"]),
+    ).fetchone()
+    if exists:
+        return
+    conn.execute(
+        """
+        INSERT INTO schedule_versions
+            (schedule_id, version, name, profile, created_at, status, score,
+             metrics_json, assignments_json, saved_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        """,
+        (
+            row["id"],
+            row["version"],
+            row["name"],
+            row["profile"],
+            row["created_at"],
+            row["status"],
+            row["score"],
+            row["metrics_json"],
+            row["assignments_json"],
+            _now(),
+        ),
+    )
+
+
 def save_schedule(tt: Timetable) -> Timetable:
-    """Insert or update a timetable (upsert by id)."""
+    """Insert or update a timetable (upsert by id), snapshotting the old version."""
     with _connect() as conn:
+        _snapshot_current(conn, tt.id)
         conn.execute(
             """
             INSERT INTO schedules (id, name, profile, created_at, status, version, score,
@@ -123,6 +184,7 @@ def list_schedules() -> list[dict]:
 
 def delete_schedule(schedule_id: str) -> bool:
     with _connect() as conn:
+        conn.execute("DELETE FROM schedule_versions WHERE schedule_id = ?", (schedule_id,))
         cur = conn.execute("DELETE FROM schedules WHERE id = ?", (schedule_id,))
         return cur.rowcount > 0
 
@@ -130,7 +192,7 @@ def delete_schedule(schedule_id: str) -> bool:
 def publish_schedule(schedule_id: str) -> Timetable | None:
     """Mark one timetable as published; any other published one returns to draft."""
     with _connect() as conn:
-        cur = conn.execute(
+        conn.execute(
             "UPDATE schedules SET status = 'draft' WHERE status = 'published' AND id != ?",
             (schedule_id,),
         )
@@ -145,3 +207,78 @@ def publish_schedule(schedule_id: str) -> Timetable | None:
 def clear_all() -> None:
     with _connect() as conn:
         conn.execute("DELETE FROM schedules")
+        conn.execute("DELETE FROM schedule_versions")
+
+
+# ---------------------------------------------------------------------------
+# version history
+# ---------------------------------------------------------------------------
+
+
+def list_versions(schedule_id: str) -> list[dict]:
+    """Snapshots of a schedule, newest first (does not include the live row)."""
+    with _connect() as conn:
+        rows = conn.execute(
+            "SELECT schedule_id, version, name, profile, created_at, status, score, saved_at "
+            "FROM schedule_versions WHERE schedule_id = ? ORDER BY version DESC",
+            (schedule_id,),
+        ).fetchall()
+    return [
+        {
+            "schedule_id": r["schedule_id"],
+            "version": r["version"],
+            "name": r["name"],
+            "profile": r["profile"],
+            "created_at": r["created_at"],
+            "status": r["status"],
+            "score": r["score"],
+            "saved_at": r["saved_at"],
+        }
+        for r in rows
+    ]
+
+
+def get_version(schedule_id: str, version: int) -> Timetable | None:
+    with _connect() as conn:
+        row = conn.execute(
+            "SELECT * FROM schedule_versions WHERE schedule_id = ? AND version = ?",
+            (schedule_id, version),
+        ).fetchone()
+    return _row_to_timetable(row) if row else None
+
+
+def restore_version(schedule_id: str, version: int) -> Timetable | None:
+    """Roll a schedule back to an earlier snapshot as a new draft version."""
+    with _connect() as conn:
+        old = conn.execute(
+            "SELECT * FROM schedule_versions WHERE schedule_id = ? AND version = ?",
+            (schedule_id, version),
+        ).fetchone()
+        if old is None:
+            return None
+        current = conn.execute(
+            "SELECT * FROM schedules WHERE id = ?", (schedule_id,)
+        ).fetchone()
+        if current is None:
+            return None
+        _snapshot_current(conn, schedule_id)
+        new_version = current["version"] + 1
+        conn.execute(
+            """
+            UPDATE schedules SET
+                name = ?, profile = ?, created_at = ?, status = 'draft', version = ?,
+                score = ?, metrics_json = ?, assignments_json = ?
+            WHERE id = ?
+            """,
+            (
+                old["name"],
+                old["profile"],
+                _now(),
+                new_version,
+                old["score"],
+                old["metrics_json"],
+                old["assignments_json"],
+                schedule_id,
+            ),
+        )
+    return get_schedule(schedule_id)
