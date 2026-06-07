@@ -213,3 +213,15 @@ export interface VerifyResponse {
   valid: boolean;
   violations: Violation[];
 }
+
+export interface Placement {
+  day: string;
+  period: number;
+  room_id: string;
+  room_name: string | null;
+}
+
+export interface WhereCanThisGoResponse {
+  assignment_id: string;
+  placements: Placement[];
+}

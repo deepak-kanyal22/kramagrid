@@ -8,6 +8,7 @@ import type {
   ScheduleSummary,
   Timetable,
   VerifyResponse,
+  WhereCanThisGoResponse,
 } from './types';
 
 const BASE = '/api';
@@ -98,6 +99,11 @@ export const moveAssignment = (scheduleId: string, payload: MovePayload) =>
     method: 'POST',
     body: JSON.stringify(payload),
   });
+
+export const whereCanThisGo = (scheduleId: string, assignmentId: string) =>
+  request<WhereCanThisGoResponse>(
+    `/schedules/${scheduleId}/where-can-this-go/${encodeURIComponent(assignmentId)}`,
+  );
 
 export const exportUrl = (scheduleId: string, kind: 'xlsx' | 'csv') =>
   `${BASE}/schedules/${scheduleId}/export.${kind}`;
