@@ -8,6 +8,10 @@ interface Props {
   editable?: boolean;
   busy?: boolean;
   onMove?: (primary: Assignment, day: string, period: number) => void;
+  selectedId?: string | null;
+  feasibleSlots?: Set<string> | null;
+  onSelect?: (primary: Assignment) => void;
+  onPickSlot?: (day: string, period: number) => void;
 }
 
 interface CellGroup {
@@ -25,6 +29,10 @@ export default function TimetableGrid({
   editable = false,
   busy = false,
   onMove,
+  selectedId = null,
+  feasibleSlots = null,
+  onSelect,
+  onPickSlot,
 }: Props) {
   const [dragItem, setDragItem] = useState<Assignment | null>(null);
   const [dragOver, setDragOver] = useState<string | null>(null);
@@ -134,13 +142,16 @@ export default function TimetableGrid({
     const primary = group.items[0];
     const draggable = editable && !busy && primary.source !== 'fixed';
     const kindClass = group.kind === 'elective' ? 'elective' : group.kind;
+    const selected = !!selectedId && primary.id === selectedId;
+    const selectable = editable && !busy && primary.source !== 'fixed' && !!onSelect;
     if (group.kind === 'elective') {
       return (
         <div
-          className={`block ${kindClass}`}
+          className={`block ${kindClass} ${selected ? 'selected' : ''}`}
           draggable={draggable}
           onDragStart={(e) => handleDragStart(e, group)}
           onDragEnd={handleDragEnd}
+          onClick={selectable ? () => onSelect?.(primary) : undefined}
           title="Elective basket — all options run at the same time"
         >
           <div className="b-subject">Elective — choose one</div>
@@ -156,10 +167,11 @@ export default function TimetableGrid({
     }
     return (
       <div
-        className={`block ${kindClass}`}
+        className={`block ${kindClass} ${selected ? 'selected' : ''}`}
         draggable={draggable}
         onDragStart={(e) => handleDragStart(e, group)}
         onDragEnd={handleDragEnd}
+        onClick={selectable ? () => onSelect?.(primary) : undefined}
         title={`${primary.subject} — ${primary.faculty_name ?? ''} (${primary.id})`}
       >
         <div className="b-subject">{primary.subject}</div>
@@ -218,17 +230,20 @@ export default function TimetableGrid({
                     );
                   }
                   const canDrop = editable && !!dragItem && !busy;
+                  const feasible = editable && !busy && !!feasibleSlots?.has(key);
+                  const clickable = feasible && !dragItem && !!onPickSlot;
                   return (
                     <td
                       key={key}
                       className={`tt-cell tt-empty ${canDrop ? 'drop-ok' : ''} ${
                         dragOver === key ? 'drag-over' : ''
-                      }`}
+                      } ${feasible ? 'can-go' : ''}`}
                       onDragOver={(e) => handleDragOver(e, key)}
                       onDragLeave={() => setDragOver((k) => (k === key ? null : k))}
                       onDrop={(e) => handleDrop(e, day, p)}
+                      onClick={clickable ? () => onPickSlot?.(day, p) : undefined}
                     >
-                      {canDrop ? '+' : ''}
+                      {feasible ? '✓' : canDrop ? '+' : ''}
                     </td>
                   );
                 })}
