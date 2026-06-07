@@ -866,6 +866,28 @@ table.tt td.tt-lunch {
   opacity: 0.45;
 }
 
+.block.selected {
+  outline: 2px solid var(--accent);
+  outline-offset: -1px;
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+
+table.tt td.tt-cell.can-go {
+  background: var(--success-soft);
+  outline: 2px dashed rgba(52, 211, 153, 0.65);
+  outline-offset: -3px;
+  color: var(--success);
+  font-weight: 800;
+  font-size: 1.1rem;
+  text-align: center;
+  vertical-align: middle;
+  cursor: pointer;
+}
+
+table.tt td.tt-cell.can-go:hover {
+  background: rgba(52, 211, 153, 0.24);
+}
+
 .block .b-subject {
   font-size: 0.8rem;
   font-weight: 700;
