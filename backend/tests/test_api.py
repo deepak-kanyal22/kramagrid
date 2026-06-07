@@ -288,9 +288,11 @@ def test_exports_xlsx_and_csv(client, generated):
 
 
 def test_where_can_this_go_endpoint(client, generated):
+    from urllib.parse import quote
+
     sid = generated["id"]
     aid = "CSE-3A-DM-LEC#s0"
-    r = client.get(f"/api/schedules/{sid}/where-can-this-go/{aid}")
+    r = client.get(f"/api/schedules/{sid}/where-can-this-go/{quote(aid, safe='')}")
     assert r.status_code == 200
     body = r.json()
     assert body["assignment_id"] == aid
@@ -298,7 +300,7 @@ def test_where_can_this_go_endpoint(client, generated):
     p = body["placements"][0]
     assert set(p.keys()) >= {"day", "period", "room_id", "room_name"}
 
-    missing = client.get(f"/api/schedules/{sid}/where-can-this-go/NOPE#s0")
+    missing = client.get(f"/api/schedules/{sid}/where-can-this-go/{quote('NOPE#s0', safe='')}")
     assert missing.status_code == 404
 
     fixed = client.get(f"/api/schedules/{sid}/where-can-this-go/FX-1")
