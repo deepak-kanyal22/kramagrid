@@ -236,6 +236,24 @@ def publish_schedule(schedule_id: str) -> Timetable:
     return tt
 
 
+@router.get("/schedules/{schedule_id}/versions")
+def list_schedule_versions(schedule_id: str) -> dict:
+    _get_or_404(schedule_id)
+    return {"versions": storage.list_versions(schedule_id)}
+
+
+@router.post("/schedules/{schedule_id}/rollback/{version}", response_model=Timetable)
+def rollback_schedule(schedule_id: str, version: int) -> Timetable:
+    _get_or_404(schedule_id)
+    restored = storage.restore_version(schedule_id, version)
+    if restored is None:
+        raise HTTPException(
+            status_code=404,
+            detail=f"Version {version} not found for schedule '{schedule_id}'",
+        )
+    return restored
+
+
 @router.get("/schedules/{schedule_id}/verify")
 def verify_schedule(schedule_id: str) -> dict:
     ds = load_active()
