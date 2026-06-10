@@ -225,3 +225,14 @@ export interface WhereCanThisGoResponse {
   assignment_id: string;
   placements: Placement[];
 }
+
+export interface VersionSummary {
+  schedule_id: string;
+  version: number;
+  name: string;
+  profile: string;
+  created_at: string;
+  status: string;
+  score: number | null;
+  saved_at: string;
+}

@@ -8,6 +8,7 @@ import type {
   ScheduleSummary,
   Timetable,
   VerifyResponse,
+  VersionSummary,
   WhereCanThisGoResponse,
 } from './types';
 
@@ -104,6 +105,12 @@ export const whereCanThisGo = (scheduleId: string, assignmentId: string) =>
   request<WhereCanThisGoResponse>(
     `/schedules/${scheduleId}/where-can-this-go/${encodeURIComponent(assignmentId)}`,
   );
+
+export const listVersions = (scheduleId: string) =>
+  request<{ versions: VersionSummary[] }>(`/schedules/${scheduleId}/versions`);
+
+export const rollbackVersion = (scheduleId: string, version: number) =>
+  request<Timetable>(`/schedules/${scheduleId}/rollback/${version}`, { method: 'POST' });
 
 export const exportUrl = (scheduleId: string, kind: 'xlsx' | 'csv') =>
   `${BASE}/schedules/${scheduleId}/export.${kind}`;
