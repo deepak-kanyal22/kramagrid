@@ -1,0 +1,107 @@
+"""Tests for SQLite schedule storage and version history."""
+
+import pytest
+
+from app import storage
+from app.models import Timetable
+
+
+@pytest.fixture(autouse=True)
+def temp_db(tmp_path, monkeypatch):
+    monkeypatch.setenv("KRAMAGRID_DB", str(tmp_path / "test.db"))
+    storage.clear_all()
+    yield
+
+
+def make_tt(tt_id="sched1", version=1, name="Balanced", status="draft") -> Timetable:
+    return Timetable(
+        id=tt_id,
+        name=name,
+        profile="balanced",
+        created_at="2026-01-01T00:00:00+00:00",
+        assignments=[],
+        metrics=None,
+        status=status,
+        version=version,
+    )
+
+
+def test_save_and_get_roundtrip():
+    storage.save_schedule(make_tt())
+    loaded = storage.get_schedule("sched1")
+    assert loaded is not None
+    assert loaded.id == "sched1"
+    assert loaded.name == "Balanced"
+    assert loaded.version == 1
+    assert loaded.assignments == []
+
+
+def test_first_save_creates_no_versions():
+    storage.save_schedule(make_tt())
+    assert storage.list_versions("sched1") == []
+
+
+def test_update_snapshots_previous_version():
+    storage.save_schedule(make_tt(version=1, name="First"))
+    storage.save_schedule(make_tt(version=2, name="Second"))
+    versions = storage.list_versions("sched1")
+    assert len(versions) == 1
+    assert versions[0]["version"] == 1
+    assert versions[0]["name"] == "First"
+    assert storage.get_schedule("sched1").name == "Second"
+
+
+def test_get_version_returns_snapshot_content():
+    storage.save_schedule(make_tt(version=1, name="First"))
+    storage.save_schedule(make_tt(version=2, name="Second"))
+    old = storage.get_version("sched1", 1)
+    assert old is not None
+    assert old.name == "First"
+    assert old.version == 1
+    assert storage.get_version("sched1", 2) is None
+
+
+def test_restore_version_creates_new_draft_version():
+    storage.save_schedule(make_tt(version=1, name="First"))
+    storage.save_schedule(make_tt(version=2, name="Second", status="published"))
+    restored = storage.restore_version("sched1", 1)
+    assert restored is not None
+    assert restored.name == "First"
+    assert restored.version == 3
+    assert restored.status == "draft"
+    versions = {v["version"] for v in storage.list_versions("sched1")}
+    assert {1, 2}.issubset(versions)
+
+
+def test_restore_unknown_version_returns_none():
+    storage.save_schedule(make_tt())
+    assert storage.restore_version("sched1", 99) is None
+    assert storage.restore_version("missing", 1) is None
+
+
+def test_delete_removes_schedule_and_versions():
+    storage.save_schedule(make_tt(version=1))
+    storage.save_schedule(make_tt(version=2))
+    assert storage.delete_schedule("sched1") is True
+    assert storage.get_schedule("sched1") is None
+    assert storage.list_versions("sched1") == []
+    assert storage.delete_schedule("sched1") is False
+
+
+def test_publish_switches_previous_published_to_draft():
+    storage.save_schedule(make_tt("a", version=1, status="published"))
+    storage.save_schedule(make_tt("b", version=1))
+    published_b = storage.publish_schedule("b")
+    assert published_b is not None and published_b.status == "published"
+    assert storage.get_schedule("a").status == "draft"
+    assert storage.publish_schedule("missing") is None
+
+
+def test_list_schedules_returns_summaries():
+    storage.save_schedule(make_tt("a", version=1, name="Alpha"))
+    storage.save_schedule(make_tt("b", version=2, name="Beta"))
+    listed = storage.list_schedules()
+    assert {row["id"] for row in listed} == {"a", "b"}
+    beta = next(r for r in listed if r["id"] == "b")
+    assert beta["version"] == 2
+    assert beta["metrics"] is None
