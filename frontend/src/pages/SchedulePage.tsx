@@ -5,8 +5,10 @@ import {
   deleteSchedule,
   exportUrl,
   getSchedule,
+  listVersions,
   moveAssignment,
   publishSchedule,
+  rollbackVersion,
   verifySchedule,
   whereCanThisGo,
 } from '../api';
@@ -15,12 +17,19 @@ import TimetableGrid from '../components/TimetableGrid';
 import {
   eligibleRoomsForAssignment,
   filterAssignments,
+  formatDate,
   profileTitle,
   statusInfo,
   type ViewBy,
 } from '../helpers';
 import { useDataset } from '../hooks';
-import type { Assignment, MoveResponse, Timetable, Violation } from '../types';
+import type {
+  Assignment,
+  MoveResponse,
+  Timetable,
+  VersionSummary,
+  Violation,
+} from '../types';
 
 export default function SchedulePage() {
   const { id } = useParams<{ id: string }>();
@@ -43,6 +52,8 @@ export default function SchedulePage() {
     rooms: Map<string, string>;
   } | null>(null);
   const [suggestBusy, setSuggestBusy] = useState(false);
+  const [versions, setVersions] = useState<VersionSummary[] | null>(null);
+  const [versionsBusy, setVersionsBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [violations, setViolations] = useState<Violation[]>([]);
   const [verification, setVerification] = useState<{
@@ -58,6 +69,7 @@ export default function SchedulePage() {
     setMessage(null);
     setViolations([]);
     setSuggest(null);
+    setVersions(null);
     setVerification({ checked: false, valid: true, violations: [] });
     getSchedule(id)
       .then((s) => {
@@ -103,6 +115,11 @@ export default function SchedulePage() {
       setMessage(`${label} — saved as version ${resp.schedule.version}.`);
       setViolations([]);
       setVerification({ checked: true, valid: true, violations: [] });
+      if (versions !== null && id) {
+        listVersions(id)
+          .then((r) => setVersions(r.versions))
+          .catch(() => undefined);
+      }
     } else {
       setViolations(resp.violations);
       setMessage(`${label} — ${resp.violations.length} conflict(s) found.`);
@@ -217,6 +234,48 @@ export default function SchedulePage() {
     void handleMove(primary, day, period, room);
   }
 
+  async function loadVersions() {
+    if (!id) return;
+    setVersionsBusy(true);
+    try {
+      const res = await listVersions(id);
+      setVersions(res.versions);
+    } catch (e) {
+      setMessage(e instanceof Error ? e.message : 'Could not load version history');
+    } finally {
+      setVersionsBusy(false);
+    }
+  }
+
+  async function toggleHistory() {
+    if (versions !== null) {
+      setVersions(null);
+    } else {
+      await loadVersions();
+    }
+  }
+
+  async function handleRollback(version: number) {
+    if (!id) return;
+    if (
+      !window.confirm(
+        `Restore version ${version}? The current state is kept in history as a snapshot.`,
+      )
+    ) {
+      return;
+    }
+    try {
+      const restored = await rollbackVersion(id, version);
+      setSchedule(restored);
+      setVerification({ checked: true, valid: true, violations: [] });
+      setViolations([]);
+      setMessage(`Restored version ${version} — saved as new version ${restored.version}.`);
+      await loadVersions();
+    } catch (e) {
+      setMessage(e instanceof Error ? e.message : 'Rollback failed');
+    }
+  }
+
   async function handleVerify() {
     if (!id) return;
     setVerifyBusy(true);
@@ -292,6 +351,9 @@ export default function SchedulePage() {
           >
             {schedule.status === 'published' ? 'Published ✓' : 'Publish'}
           </button>
+          <button className="btn btn-sm" onClick={toggleHistory} disabled={versionsBusy}>
+            {versions !== null ? 'Hide history' : 'History'}
+          </button>
           <a className="btn btn-sm" href={exportUrl(schedule.id, 'xlsx')}>
             Export Excel
           </a>
@@ -307,6 +369,65 @@ export default function SchedulePage() {
       {schedule.metrics && (
         <div className="card">
           <MetricsGrid metrics={schedule.metrics} />
+        </div>
+      )}
+
+      {versions !== null && (
+        <div className="card">
+          <div className="row" style={{ justifyContent: 'space-between' }}>
+            <h3>Version history</h3>
+            <span className="muted" style={{ fontSize: '0.82rem' }}>
+              Current: v{schedule.version}
+            </span>
+          </div>
+          <p>
+            Every edit snapshots the previous version. Restoring a snapshot creates a new draft
+            version, so nothing is ever lost.
+          </p>
+          {versions.length === 0 ? (
+            <div className="alert mt-16">
+              No previous snapshots yet — edit or move a class to create one.
+            </div>
+          ) : (
+            <div className="table-wrap mt-16">
+              <table className="data">
+                <thead>
+                  <tr>
+                    <th>Version</th>
+                    <th>Name</th>
+                    <th>Profile</th>
+                    <th>Score</th>
+                    <th>Status</th>
+                    <th>Saved</th>
+                    <th>Actions</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {versions.map((v) => (
+                    <tr key={v.version}>
+                      <td>v{v.version}</td>
+                      <td>{v.name}</td>
+                      <td>
+                        <span className="badge badge-purple">{profileTitle(v.profile)}</span>
+                      </td>
+                      <td>{v.score ?? '—'}</td>
+                      <td>
+                        <span className={`badge ${statusInfo(v.status).cls}`}>
+                          {statusInfo(v.status).label}
+                        </span>
+                      </td>
+                      <td className="muted">{formatDate(v.saved_at)}</td>
+                      <td>
+                        <button className="btn btn-sm" onClick={() => handleRollback(v.version)}>
+                          Restore
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
         </div>
       )}
 
