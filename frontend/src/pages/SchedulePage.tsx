@@ -391,6 +391,9 @@ export default function SchedulePage() {
           <button className="btn btn-sm" onClick={toggleHistory} disabled={versionsBusy}>
             {versions !== null ? 'Hide history' : 'History'}
           </button>
+          <button className="btn btn-sm" onClick={() => window.print()}>
+            Print / PDF
+          </button>
           <a className="btn btn-sm" href={exportUrl(schedule.id, 'xlsx')}>
             Export Excel
           </a>
