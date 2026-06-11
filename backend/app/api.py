@@ -20,6 +20,7 @@ from .models import (
     Violation,
 )
 from .scorer import compute_metrics
+from .substitutes import suggest_substitutes
 from .suggest import find_valid_placements
 from .solver import (
     PROFILE_LABELS,
@@ -252,6 +253,25 @@ def rollback_schedule(schedule_id: str, version: int) -> Timetable:
             detail=f"Version {version} not found for schedule '{schedule_id}'",
         )
     return restored
+
+
+@router.get("/schedules/{schedule_id}/substitutes")
+def substitute_suggestions(
+    schedule_id: str,
+    faculty_id: str = Query(...),
+    day: str = Query(...),
+    period: int = Query(..., ge=1),
+) -> dict:
+    """Qualified, free colleagues who could cover a class at (day, period)."""
+    ds = load_active()
+    tt = _get_or_404(schedule_id)
+    result = suggest_substitutes(ds, tt.assignments, faculty_id, day, period)
+    if result is None:
+        raise HTTPException(
+            status_code=404,
+            detail=f"No movable class of faculty '{faculty_id}' at {day} period {period}",
+        )
+    return result
 
 
 @router.get("/schedules/{schedule_id}/verify")
