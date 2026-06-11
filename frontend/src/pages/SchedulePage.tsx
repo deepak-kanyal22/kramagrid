@@ -9,6 +9,7 @@ import {
   moveAssignment,
   publishSchedule,
   rollbackVersion,
+  suggestSubstitutes,
   verifySchedule,
   whereCanThisGo,
 } from '../api';
@@ -18,6 +19,7 @@ import {
   eligibleRoomsForAssignment,
   filterAssignments,
   formatDate,
+  kindLabel,
   profileTitle,
   statusInfo,
   type ViewBy,
@@ -26,6 +28,7 @@ import { useDataset } from '../hooks';
 import type {
   Assignment,
   MoveResponse,
+  SubstituteResponse,
   Timetable,
   VersionSummary,
   Violation,
@@ -54,6 +57,9 @@ export default function SchedulePage() {
   const [suggestBusy, setSuggestBusy] = useState(false);
   const [versions, setVersions] = useState<VersionSummary[] | null>(null);
   const [versionsBusy, setVersionsBusy] = useState(false);
+  const [subsFor, setSubsFor] = useState<string | null>(null);
+  const [subsResult, setSubsResult] = useState<SubstituteResponse | null>(null);
+  const [subsError, setSubsError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [violations, setViolations] = useState<Violation[]>([]);
   const [verification, setVerification] = useState<{
@@ -70,6 +76,8 @@ export default function SchedulePage() {
     setViolations([]);
     setSuggest(null);
     setVersions(null);
+    setSubsResult(null);
+    setSubsError(null);
     setVerification({ checked: false, valid: true, violations: [] });
     getSchedule(id)
       .then((s) => {
@@ -102,6 +110,8 @@ export default function SchedulePage() {
 
   useEffect(() => {
     setSuggest(null);
+    setSubsResult(null);
+    setSubsError(null);
   }, [viewBy, target]);
 
   const filtered = useMemo(() => {
@@ -273,6 +283,33 @@ export default function SchedulePage() {
       await loadVersions();
     } catch (e) {
       setMessage(e instanceof Error ? e.message : 'Rollback failed');
+    }
+  }
+
+  const facultyClasses = useMemo(() => {
+    if (viewBy !== 'faculty' || !dataset) return [];
+    const order = new Map(dataset.grid.days.map((d, i) => [d, i]));
+    return filtered
+      .filter((a) => a.source !== 'fixed' && a.faculty_id === target)
+      .sort(
+        (a, b) =>
+          (order.get(a.day) ?? 0) - (order.get(b.day) ?? 0) ||
+          a.period - b.period,
+      );
+  }, [filtered, viewBy, target, dataset]);
+
+  async function findSubstitutes(a: Assignment) {
+    if (!id || !a.faculty_id) return;
+    setSubsFor(a.id);
+    setSubsError(null);
+    setSubsResult(null);
+    try {
+      const res = await suggestSubstitutes(id, a.faculty_id, a.day, a.period);
+      setSubsResult(res);
+    } catch (e) {
+      setSubsError(e instanceof Error ? e.message : 'Could not fetch substitutes');
+    } finally {
+      setSubsFor(null);
     }
   }
 
@@ -545,6 +582,101 @@ export default function SchedulePage() {
           Elective baskets move as a group.
         </p>
       </div>
+
+      {viewBy === 'faculty' && target && (
+        <div className="card">
+          <h3>Substitute suggestions</h3>
+          <p>
+            If this faculty member takes leave, pick a class to see qualified colleagues who are
+            free at that exact time and within their load limits.
+          </p>
+          {facultyClasses.length === 0 ? (
+            <div className="alert mt-16">This faculty member has no classes in the timetable.</div>
+          ) : (
+            <div className="table-wrap mt-16">
+              <table className="data">
+                <thead>
+                  <tr>
+                    <th>Day</th>
+                    <th>Period</th>
+                    <th>Subject</th>
+                    <th>Type</th>
+                    <th>Actions</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {facultyClasses.map((a) => (
+                    <tr key={a.id}>
+                      <td>{a.day}</td>
+                      <td>
+                        P{a.period}
+                        {a.duration > 1 ? `–${a.period + a.duration - 1}` : ''}
+                      </td>
+                      <td>
+                        {a.subject}
+                        {a.batch ? ` · Batch ${a.batch}` : ''}
+                      </td>
+                      <td>{kindLabel(a.kind)}</td>
+                      <td>
+                        <button
+                          className="btn btn-sm"
+                          disabled={subsFor === a.id}
+                          onClick={() => findSubstitutes(a)}
+                        >
+                          {subsFor === a.id ? 'Searching…' : 'Find substitute'}
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+
+          {subsError && <div className="alert alert-error mt-16">{subsError}</div>}
+
+          {subsResult && (
+            <div className="mt-16">
+              <div className="alert alert-success">
+                <b>Substitutes for {subsResult.subject}</b> — {subsResult.day} period{' '}
+                {subsResult.period} (currently {subsResult.faculty_name})
+              </div>
+              {subsResult.candidates.length === 0 ? (
+                <div className="alert alert-warning mt-8">
+                  No qualified colleague is free at this slot.
+                </div>
+              ) : (
+                <div className="table-wrap mt-8">
+                  <table className="data">
+                    <thead>
+                      <tr>
+                        <th>Faculty</th>
+                        <th>Department</th>
+                        <th>Why qualified</th>
+                        <th>Weekly load</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {subsResult.candidates.map((c) => (
+                        <tr key={c.faculty_id}>
+                          <td>
+                            <b>{c.name}</b>
+                          </td>
+                          <td>{c.department}</td>
+                          <td>{c.reasons.join(' · ')}</td>
+                          <td>
+                            {c.weekly_load} / {c.max_per_week} periods
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+      )}
     </div>
   );
 }
