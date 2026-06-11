@@ -226,6 +226,27 @@ export interface WhereCanThisGoResponse {
   placements: Placement[];
 }
 
+export interface SubstituteCandidate {
+  faculty_id: string;
+  name: string;
+  department: string;
+  reasons: string[];
+  weekly_load: number;
+  max_per_week: number;
+  daily_load: number;
+  daily_limit: number;
+}
+
+export interface SubstituteResponse {
+  assignment_id: string;
+  subject: string;
+  day: string;
+  period: number;
+  faculty_id: string;
+  faculty_name: string;
+  candidates: SubstituteCandidate[];
+}
+
 export interface VersionSummary {
   schedule_id: string;
   version: number;

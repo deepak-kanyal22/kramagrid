@@ -6,6 +6,7 @@ import type {
   MetaResponse,
   MoveResponse,
   ScheduleSummary,
+  SubstituteResponse,
   Timetable,
   VerifyResponse,
   VersionSummary,
@@ -111,6 +112,20 @@ export const listVersions = (scheduleId: string) =>
 
 export const rollbackVersion = (scheduleId: string, version: number) =>
   request<Timetable>(`/schedules/${scheduleId}/rollback/${version}`, { method: 'POST' });
+
+export const suggestSubstitutes = (
+  scheduleId: string,
+  facultyId: string,
+  day: string,
+  period: number,
+) => {
+  const qs = new URLSearchParams({
+    faculty_id: facultyId,
+    day,
+    period: String(period),
+  });
+  return request<SubstituteResponse>(`/schedules/${scheduleId}/substitutes?${qs.toString()}`);
+};
 
 export const exportUrl = (scheduleId: string, kind: 'xlsx' | 'csv') =>
   `${BASE}/schedules/${scheduleId}/export.${kind}`;
