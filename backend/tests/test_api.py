@@ -306,3 +306,27 @@ def test_where_can_this_go_endpoint(client, generated):
     fixed = client.get(f"/api/schedules/{sid}/where-can-this-go/FX-1")
     assert fixed.status_code == 200
     assert fixed.json()["placements"] == []
+
+
+def test_substitutes_endpoint(client, generated):
+    sid = generated["id"]
+    target = next(a for a in generated["assignments"] if a["source"] == "core")
+    r = client.get(
+        f"/api/schedules/{sid}/substitutes",
+        params={"faculty_id": target["faculty_id"], "day": target["day"], "period": target["period"]},
+    )
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert body["assignment_id"] == target["id"]
+    assert body["faculty_id"] == target["faculty_id"]
+    assert isinstance(body["candidates"], list)
+    for cand in body["candidates"]:
+        assert cand["faculty_id"] != target["faculty_id"]
+        assert cand["reasons"]
+        assert cand["weekly_load"] <= cand["max_per_week"]
+
+    missing = client.get(
+        f"/api/schedules/{sid}/substitutes",
+        params={"faculty_id": "NOPE", "day": "Mon", "period": 1},
+    )
+    assert missing.status_code == 404
