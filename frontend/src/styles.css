@@ -1111,3 +1111,124 @@ table.tt td.tt-cell.can-go:hover {
     height: 76px;
   }
 }
+
+
+/* ---------- print (A4 landscape timetable sheets) ---------- */
+
+@media print {
+  @page {
+    size: A4 landscape;
+    margin: 10mm;
+  }
+
+  body {
+    background: #fff !important;
+    color: #111 !important;
+    font-size: 12px;
+  }
+
+  .nav,
+  .footer,
+  .sched-actions,
+  .tt-toolbar,
+  .legend,
+  p.faint,
+  .btn,
+  .segmented,
+  .checkbox,
+  .field,
+  .metrics-grid,
+  .alert,
+  .tabs {
+    display: none !important;
+  }
+
+  .container {
+    max-width: none;
+    padding: 0;
+  }
+
+  .main {
+    padding: 0;
+  }
+
+  .card,
+  .tt-wrap {
+    border: 1px solid #bbb !important;
+    background: #fff !important;
+    border-radius: 0 !important;
+    box-shadow: none !important;
+    padding: 0 !important;
+  }
+
+  .sched-title h1 {
+    color: #111 !important;
+  }
+
+  .badge {
+    color: #111 !important;
+    border-color: #999 !important;
+    background: #f3f3f3 !important;
+  }
+
+  table.tt {
+    min-width: 0;
+  }
+
+  table.tt th {
+    background: #eee !important;
+    color: #111 !important;
+    position: static;
+    border: 1px solid #999 !important;
+  }
+
+  table.tt td {
+    border: 1px solid #999 !important;
+    color: #111 !important;
+    height: 62px;
+  }
+
+  table.tt td.tt-period {
+    background: #f5f5f5 !important;
+    color: #111 !important;
+  }
+
+  table.tt td.tt-lunch {
+    background: #fff7dd !important;
+    color: #6b5300 !important;
+  }
+
+  table.tt td.tt-empty {
+    color: #aaa !important;
+  }
+
+  .block {
+    background: #f4f4f4 !important;
+    color: #111 !important;
+    border-left: 3px solid #555 !important;
+    box-shadow: none !important;
+    min-height: 0;
+  }
+
+  .block .b-meta,
+  .block .b-tag {
+    color: #333 !important;
+  }
+
+  .block.lab {
+    border-left-color: #1f7a4d !important;
+  }
+
+  .block.elective {
+    border-left-color: #b17b00 !important;
+  }
+
+  .block.fixed {
+    border-left-color: #666 !important;
+  }
+
+  .opt-list,
+  .opt-list li {
+    color: #111 !important;
+  }
+}
