@@ -2,9 +2,21 @@ import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ApiError, generateSchedules, getMeta, validateDataset } from '../api';
 import MetricsGrid from '../components/MetricsGrid';
-import type { FeasibilityReport, GenerateResponse, MetaResponse } from '../types';
+import type { FeasibilityReport, GenerateResponse, MetaResponse, ScheduleMetrics } from '../types';
 
 const gapLabel = (gaps: number) => (gaps === 0 ? 'perfect' : `${gaps} gap${gaps === 1 ? '' : 's'}`);
+
+const COMPARE_ROWS: { label: string; fmt: (m: ScheduleMetrics) => string }[] = [
+  { label: 'Composite score', fmt: (m) => `${m.score}` },
+  { label: 'Room utilization', fmt: (m) => `${m.room_utilization_pct}%` },
+  { label: 'Rooms used', fmt: (m) => `${m.rooms_used}` },
+  { label: 'Student gaps', fmt: (m) => `${m.student_gaps}` },
+  { label: 'Late periods (last 2)', fmt: (m) => `${m.late_periods}` },
+  { label: 'Faculty gaps', fmt: (m) => `${m.faculty_gaps}` },
+  { label: 'Consecutive breaches', fmt: (m) => `${m.consecutive_breaches}` },
+  { label: 'Faculty load spread', fmt: (m) => `${m.faculty_load_spread}` },
+  { label: 'Teaching periods', fmt: (m) => `${m.teaching_periods}` },
+];
 
 export default function GeneratePage() {
   const [meta, setMeta] = useState<MetaResponse | null>(null);
@@ -183,6 +195,38 @@ export default function GeneratePage() {
               );
             })}
           </div>
+
+          {sortedVariants.length > 1 && sortedVariants.every((v) => v.metrics) && (
+            <div className="card">
+              <h3>Compare variants</h3>
+              <p className="mb-16">Side-by-side on the metrics that matter most.</p>
+              <div className="table-wrap">
+                <table className="data">
+                  <thead>
+                    <tr>
+                      <th>Metric</th>
+                      {sortedVariants.map((v) => (
+                        <th key={v.id}>
+                          {v.name}
+                          {v.id === bestId ? ' ★' : ''}
+                        </th>
+                      ))}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {COMPARE_ROWS.map((row) => (
+                      <tr key={row.label}>
+                        <td>{row.label}</td>
+                        {sortedVariants.map((v) => (
+                          <td key={v.id}>{row.fmt(v.metrics as ScheduleMetrics)}</td>
+                        ))}
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
         </>
       )}
     </div>
