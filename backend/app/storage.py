@@ -7,18 +7,12 @@ into `schedule_versions`, so any edit can be inspected or rolled back.
 from __future__ import annotations
 
 import json
-import os
 import sqlite3
 from datetime import datetime, timezone
 from pathlib import Path
 
+from .config import db_path as _db_path
 from .models import Timetable
-
-DEFAULT_DB_PATH = Path(__file__).resolve().parent.parent / "data" / "schedules.db"
-
-
-def _db_path() -> str:
-    return os.environ.get("KRAMAGRID_DB", str(DEFAULT_DB_PATH))
 
 
 def _now() -> str:
