@@ -310,7 +310,8 @@ def test_where_can_this_go_endpoint(client, generated):
 
 def test_substitutes_endpoint(client, generated):
     sid = generated["id"]
-    target = next(a for a in generated["assignments"] if a["source"] == "core")
+    current = client.get(f"/api/schedules/{sid}").json()
+    target = next(a for a in current["assignments"] if a["source"] == "core")
     r = client.get(
         f"/api/schedules/{sid}/substitutes",
         params={"faculty_id": target["faculty_id"], "day": target["day"], "period": target["period"]},
