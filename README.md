@@ -192,3 +192,100 @@ kramagrid/
 
 All metrics are recomputed from the final assignments — the scorer never relies on the solver's
 internal objective.
+
+## Quick start
+
+**Requirements:** Python 3.11+ and Node 20+ (no database server needed).
+
+### Backend
+
+```bash
+cd backend
+python3 -m venv .venv && source .venv/bin/activate
+pip install -r requirements.txt
+uvicorn app.main:app --reload --port 8000
+```
+
+API docs: http://localhost:8000/docs · health: http://localhost:8000/api/health
+
+### Frontend (development)
+
+```bash
+cd frontend
+npm install
+npm run dev        # http://localhost:5173 — proxies /api to :8000
+```
+
+### Single-server mode
+
+```bash
+cd frontend && npm run build   # outputs frontend/dist
+# restart the backend — it serves the built app at http://localhost:8000
+```
+
+The backend automatically mounts `frontend/dist` (with SPA fallback) when it exists, so one
+process serves both the API and the web app.
+
+### Run the solver from the terminal
+
+```bash
+cd backend
+.venv/bin/python scripts/generate_seed.py   # regenerate the sample college
+.venv/bin/python -c "
+from app.dataset import load_seed
+from app.solver import solve_variants
+from app.verifier import verify_timetable
+
+ds = load_seed()
+for tt in solve_variants(ds, time_limit=2.0):
+    print(tt.profile, tt.metrics.score, 'violations:', len(verify_timetable(ds, tt.assignments)))
+"
+```
+
+## API reference
+
+| Method | Path | Description |
+|---|---|---|
+| GET | `/api/health` | Liveness check |
+| GET | `/api/meta` | Profiles with labels and descriptions |
+| GET | `/api/dataset` | Active college dataset |
+| PUT | `/api/dataset` | Save a dataset (returns feasibility report) |
+| POST | `/api/dataset/reset` | Restore the seeded sample college |
+| POST | `/api/validate` | Feasibility pre-check (active or supplied dataset) |
+| POST | `/api/generate` | Solve variants (`profiles`, `time_limit`, `pins`, `store`) |
+| GET | `/api/schedules` | List saved schedules (summaries) |
+| GET | `/api/schedules/{id}` | Full timetable |
+| DELETE | `/api/schedules/{id}` | Delete schedule + its versions |
+| POST | `/api/schedules/{id}/publish` | Publish (others return to draft) |
+| GET | `/api/schedules/{id}/verify` | Re-run the independent verifier |
+| GET | `/api/schedules/{id}/view?by=&id=` | Filter by `division`, `faculty`, `room`, `basket` |
+| GET | `/api/schedules/{id}/where-can-this-go/{assignment}` | All valid placements for one class |
+| GET | `/api/schedules/{id}/substitutes?faculty_id=&day=&period=` | Free qualified substitutes |
+| GET | `/api/schedules/{id}/versions` | Version snapshots |
+| POST | `/api/schedules/{id}/rollback/{version}` | Restore a snapshot as a new draft version |
+| POST | `/api/schedules/{id}/move` | Validate a move or `resolve: true` to re-solve around it |
+| GET | `/api/schedules/{id}/export.xlsx` | Excel workbook |
+| GET | `/api/schedules/{id}/export.csv` | CSV export |
+
+Interactive documentation with schemas is available at `/docs` (Swagger UI).
+
+### Environment variables
+
+| Variable | Default | Purpose |
+|---|---|---|
+| `KRAMAGRID_DB` | `backend/data/schedules.db` | SQLite database path |
+| `KRAMAGRID_TIME_LIMIT` | `2.0` | Default CP-SAT seconds per variant |
+| `KRAMAGRID_SEED` | `42` | Default solver random seed |
+| `KRAMAGRID_CORS_ORIGINS` | `*` | Comma-separated allowed origins |
+
+## Sample dataset
+
+The seeded sample college (`backend/data/seed_college.json`, regenerable with
+`scripts/generate_seed.py`):
+
+- **6 divisions** across CSE and ECE, each split into lab batches A/B
+- **24 faculty** with weekly/daily load limits, availability windows and subject tags
+- **14 rooms** — 8 classrooms, 3 computer labs, 3 electronics labs
+- **56 course offerings** → **110 weekly sessions** (lectures, 32 batch lab blocks, 6 elective options,
+  2 fixed classes)
+- **3 NEP elective baskets** (MDC, AEC, VAC) with two options each
