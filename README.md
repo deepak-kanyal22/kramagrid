@@ -110,3 +110,85 @@ Dataset  ──▶  Feasibility pre-check  ──▶  Greedy warm start  ──�
    and shown if it passes with zero violations.
 6. **Edit, publish, export** — moves are validated (or re-solved around) by the same verifier;
    every change is versioned.
+
+## Tech stack
+
+| Layer | Technology |
+|---|---|
+| Solver | Python 3.11, **Google OR-Tools CP-SAT** |
+| API | FastAPI, Pydantic v2, Uvicorn |
+| Storage | SQLite (schedules + version snapshots) |
+| Exports | openpyxl (Excel), CSV, print CSS |
+| Frontend | React 18, TypeScript, Vite, React Router |
+| Tests | pytest + FastAPI TestClient (98 tests) |
+
+## Architecture
+
+```
+kramagrid/
+├── backend/
+│   ├── app/
+│   │   ├── models.py        # Pydantic domain models (dataset + timetable)
+│   │   ├── dataset.py       # load / save / reset the active dataset
+│   │   ├── validation.py    # structural validation + feasibility pre-check
+│   │   ├── roster.py        # shared student-group, room and time-grid helpers
+│   │   ├── heuristic.py     # profile-aware greedy warm-start scheduler
+│   │   ├── solver.py        # CP-SAT model, profiles, extraction, pins
+│   │   ├── verifier.py      # independent hard-constraint checker
+│   │   ├── scorer.py        # metrics + composite score (recomputed independently)
+│   │   ├── suggest.py       # "where can this go?" feasible placement finder
+│   │   ├── substitutes.py   # faculty leave / substitution suggestions
+│   │   ├── storage.py       # SQLite schedules + version history
+│   │   ├── export.py        # Excel workbook + CSV builders
+│   │   ├── config.py        # environment-driven runtime config
+│   │   ├── api.py           # REST endpoints
+│   │   └── main.py          # app entrypoint + built frontend hosting
+│   ├── data/seed_college.json
+│   ├── scripts/generate_seed.py
+│   └── tests/               # pytest suite
+├── frontend/
+│   └── src/
+│       ├── api.ts / types.ts / helpers.ts / hooks.ts
+│       ├── components/      # MetricsGrid, TimetableGrid
+│       └── pages/           # Dashboard, Generate, Schedule, Schedules, Data, Student
+└── docs/                    # architecture, API reference, demo script
+```
+
+### The CP-SAT model
+
+- **Time representation** — time-indexed booleans: each session has one `BoolVar` per allowed
+  absolute start slot (`day × periods + offset`). Lunch crossing and end-of-day are impossible by
+  construction.
+- **Clashes** — `NoOverlap` on interval variables per faculty, per room (optional intervals gated
+  by room choice) and per student group (division + batch resources, so a batch lab clashes with
+  its division's lectures and with basket time).
+- **Room choice** — one `BoolVar` per eligible room for every session; eligibility = kind, capacity
+  and tag (`computer` / `electronics` labs).
+- **Elective baskets** — one shared time variable per basket session; every option runs then, in
+  its own room, with its own teacher. All division/batch resources are blocked for the basket slot.
+- **Fixed classes** — fixed intervals inserted into the faculty, room and group `NoOverlap` pools.
+- **Symmetry breaking** — weekly sessions of the same course are interchangeable and ordered
+  `t0 < t1 < t2`, which cuts the search space enormously.
+- **Soft objectives** — exact gap indicators (maximal free intervals between busy periods inside a
+  morning/afternoon block), late-period counts, boolean room-used indicators, faculty daily-load
+  excess variables and consecutive-period slack variables. Weights differ per profile.
+- **Warm start** — the greedy heuristic produces a complete feasible hint (including derived
+  calendar/gap variables), so CP-SAT starts from a valid incumbent instead of searching cold.
+- **Extraction** — the solved assignment is turned into `Assignment` records with human-readable
+  faculty/room names, then scored by `scorer.py` and checked by `verifier.py`.
+
+### Profiles
+
+| Profile | Emphasis | Typical result on the sample college |
+|---|---|---|
+| `balanced` | all-round: gaps, rooms, fairness | 6 rooms, 0 student gaps, ~49% used-room utilization |
+| `student-comfort` | fewest gaps and almost no late classes | 0 gaps, 0 late periods |
+| `utilization` | concentrate classes into the fewest rooms | 5 rooms, ~59% used-room utilization |
+
+### Scoring
+
+`score = 0.40 × utilization + 0.25 × student compactness + 0.15 × late-period comfort
++ 0.10 × faculty compactness + 0.05 × load balance + 0.05 × consecutive-period compliance`
+
+All metrics are recomputed from the final assignments — the scorer never relies on the solver's
+internal objective.
