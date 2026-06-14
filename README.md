@@ -289,3 +289,48 @@ The seeded sample college (`backend/data/seed_college.json`, regenerable with
 - **56 course offerings** → **110 weekly sessions** (lectures, 32 batch lab blocks, 6 elective options,
   2 fixed classes)
 - **3 NEP elective baskets** (MDC, AEC, VAC) with two options each
+
+## Testing
+
+```bash
+cd backend
+.venv/bin/pytest -q        # 98 tests: solver, verifier, scorer, exports, API, storage
+```
+
+The suite covers:
+
+- **validation** — structural errors and every plain-language feasibility diagnostic
+- **solver** — every required block present, zero verifier violations across all three profiles,
+  lab continuity/lunch, basket concurrency, pins, infeasible inputs
+- **verifier** — 15 adversarial tests planting each kind of violation (clashes, room fit, lunch,
+  availability, load limits, basket desync, fixed-class moves)
+- **heuristic** — greedy validity, determinism, pins, profile sensitivity
+- **scorer** — gap counting, lunch semantics, consecutive breaches, metric bounds
+- **exports** — workbook structure, sheets, rows, CSV format
+- **API** — full generation → view → edit → resolve → publish → export flows
+- **storage** — snapshots, version list, restore, delete
+
+Frontend production build is type-checked with `npm run build` (`tsc --noEmit && vite build`).
+
+## Roadmap
+
+- [ ] Faculty leave import & automatic substitution plan
+- [ ] Multi-shift / multi-campus datasets
+- [ ] Substitution swaps accepted from the faculty portal
+- [ ] Room capacity soft goals per subject type
+- [ ] Frontend unit tests (Vitest) and end-to-end tests
+- [ ] Google OR-Tools parameter tuning for very large datasets
+
+## Credits
+
+Built by **Deepak Kanyal** as a Smart India Hackathon 2025 project.
+
+- **Problem statements:** SIH25028 & SIH25091 — Smart Education / NEP 2020 aligned timetable
+  generation
+- **Solver:** Google OR-Tools CP-SAT
+- **Name:** *Krama* (क्रम) is Sanskrit for order, sequence, method — the literal meaning of a
+  timetable.
+
+## License
+
+MIT © Deepak Kanyal
