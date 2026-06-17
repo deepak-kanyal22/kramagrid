@@ -24,3 +24,6 @@ Thumbs.db
 .idea/
 .vscode/
 *.log
+
+# Local browser screenshots (not part of source)
+docs/shots/
