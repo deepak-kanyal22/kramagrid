@@ -13,7 +13,6 @@ independent checker, and published in one click.
 ![OR-Tools](https://img.shields.io/badge/OR--Tools-CP--SAT-4285F4)
 ![React](https://img.shields.io/badge/React-18-61DAFB?logo=react&logoColor=black)
 ![TypeScript](https://img.shields.io/badge/TypeScript-5.5-3178C6?logo=typescript&logoColor=white)
-![License](https://img.shields.io/badge/License-MIT-green)
 
 </div>
 
@@ -335,7 +334,3 @@ Built by **Deepak Kanyal** as a Smart India Hackathon 2025 project.
 - **Solver:** Google OR-Tools CP-SAT
 - **Name:** *Krama* (क्रम) is Sanskrit for order, sequence, method — the literal meaning of a
   timetable.
-
-## License
-
-MIT © Deepak Kanyal
