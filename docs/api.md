@@ -5,6 +5,10 @@ Base URL: `http://localhost:8000/api` — interactive Swagger UI at `/docs`.
 All request and response bodies are JSON unless noted. Error responses use
 `{"detail": "..."}` or `{"detail": {"message": ..., "feasibility": ...}}`.
 
+Security defaults: request bodies are limited to 2 MB (`KRAMAGRID_MAX_BODY_BYTES`),
+CORS is same-origin only unless `KRAMAGRID_CORS_ORIGINS` lists explicit origins, and
+if `KRAMAGRID_API_TOKEN` is set, mutating routes require an `X-API-Key` header.
+
 ## Meta & health
 
 ### `GET /api/health`
@@ -78,9 +82,9 @@ Request body:
 }
 ```
 
-- `profiles` — optional subset of profile ids (default all three)
-- `time_limit` — CP-SAT seconds per variant (0.5–60, default 2.0)
-- `pins` — optional assignment-id → `[day, period, room_id]` locks
+- `profiles` — optional subset of at most 3 unique profile ids (default all three)
+- `time_limit` — CP-SAT seconds per variant (0.5–30, default 2.0)
+- `pins` — optional assignment-id → `[day, period, room_id]` locks (max 500 entries)
 - `store` — save variants to the schedule store (default true)
 
 Response `GenerateResponse`:

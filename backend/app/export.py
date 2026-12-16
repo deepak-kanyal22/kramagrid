@@ -24,6 +24,20 @@ HEADER_FONT = Font(bold=True, color="FFFFFF")
 TITLE_FONT = Font(bold=True, size=13)
 THIN = Side(style="thin", color="C9D2E0")
 BORDER = Border(left=THIN, right=THIN, top=THIN, bottom=THIN)
+FORMULA_CHARS = ("=", "+", "-", "@")
+
+
+def _safe_cell(value):
+    """Neutralize spreadsheet formula prefixes in dataset-derived text."""
+    if isinstance(value, str):
+        trimmed = value.lstrip(" \t\r\n")
+        if value[:1] in ("\t", "\r") or (trimmed and trimmed[0] in FORMULA_CHARS):
+            return "'" + value
+    return value
+
+
+def _safe_row(values):
+    return [_safe_cell(v) for v in values]
 
 
 def _period_label(ds: CollegeDataset, period: int) -> str:
@@ -66,20 +80,22 @@ def _all_blocks_sheet(wb: Workbook, ds: CollegeDataset, assignments: list[Assign
     _style_header(sheet, 1, len(headers))
     for a in sorted(assignments, key=lambda x: (x.day, x.period, x.room_id or "")):
         sheet.append(
-            [
-                a.id,
-                a.day,
-                a.period,
-                _period_label(ds, a.period),
-                a.duration,
-                a.subject,
-                a.kind,
-                a.division_id or "",
-                a.batch or "",
-                a.faculty_name or "",
-                a.room_id or "",
-                a.source,
-            ]
+            _safe_row(
+                [
+                    a.id,
+                    a.day,
+                    a.period,
+                    _period_label(ds, a.period),
+                    a.duration,
+                    a.subject,
+                    a.kind,
+                    a.division_id or "",
+                    a.batch or "",
+                    a.faculty_name or "",
+                    a.room_id or "",
+                    a.source,
+                ]
+            )
         )
     widths = [24, 7, 7, 13, 9, 34, 10, 10, 7, 22, 9, 9]
     for i, w in enumerate(widths, start=1):
@@ -119,14 +135,18 @@ def _division_sheet(wb: Workbook, ds: CollegeDataset, assignments: list[Assignme
         cell_blocks[(day, period)] = ("elective", "\n".join(lines), max(a.duration for a in group))
 
     # title row
-    sheet.cell(row=1, column=1, value=f"{div.name} — {ds.college} ({ds.semester})").font = TITLE_FONT
+    sheet.cell(
+        row=1,
+        column=1,
+        value=_safe_cell(f"{div.name} — {ds.college} ({ds.semester})"),
+    ).font = TITLE_FONT
     sheet.merge_cells(start_row=1, start_column=1, end_row=1, end_column=ncols)
 
     header_row = 2
     sheet.cell(row=header_row, column=1, value="Period")
     sheet.cell(row=header_row, column=2, value="Time")
     for i, day in enumerate(days):
-        sheet.cell(row=header_row, column=3 + i, value=day)
+        sheet.cell(row=header_row, column=3 + i, value=_safe_cell(day))
     _style_header(sheet, header_row, ncols)
 
     # row layout including a lunch break row after lunch_after
@@ -135,7 +155,7 @@ def _division_sheet(wb: Workbook, ds: CollegeDataset, assignments: list[Assignme
     for p in range(1, P + 1):
         if p == ds.grid.lunch_after + 1:
             sheet.cell(row=current, column=1, value="Lunch")
-            sheet.cell(row=current, column=2, value=ds.grid.lunch_label)
+            sheet.cell(row=current, column=2, value=_safe_cell(ds.grid.lunch_label))
             sheet.cell(row=current, column=3, value="Break")
             sheet.merge_cells(start_row=current, start_column=3, end_row=current, end_column=ncols)
             for c in range(1, ncols + 1):
@@ -150,7 +170,7 @@ def _division_sheet(wb: Workbook, ds: CollegeDataset, assignments: list[Assignme
     for p in range(1, P + 1):
         row = row_of_period[p]
         sheet.cell(row=row, column=1, value=p)
-        sheet.cell(row=row, column=2, value=_period_label(ds, p))
+        sheet.cell(row=row, column=2, value=_safe_cell(_period_label(ds, p)))
         for c in (1, 2):
             cell = sheet.cell(row=row, column=c)
             cell.border = BORDER
@@ -170,7 +190,7 @@ def _division_sheet(wb: Workbook, ds: CollegeDataset, assignments: list[Assignme
             kind, text, duration = block
             start_row = row_of_period[p]
             end_row = row_of_period.get(p + duration - 1, start_row)
-            cell = sheet.cell(row=start_row, column=col, value=text)
+            cell = sheet.cell(row=start_row, column=col, value=_safe_cell(text))
             cell.fill = PatternFill("solid", fgColor=KIND_FILL.get(kind, "FFFFFF"))
             cell.font = Font(size=9)
             cell.alignment = Alignment(wrap_text=True, vertical="top")
@@ -209,7 +229,9 @@ def _faculty_sheet(wb: Workbook, ds: CollegeDataset, assignments: list[Assignmen
     for fac in ds.faculty:
         periods = weekly.get(fac.id, 0)
         load = round(100.0 * periods / fac.max_per_week, 1) if fac.max_per_week else 0
-        sheet.append([fac.name, fac.department, periods, fac.max_per_week, load, blocks.get(fac.id, 0)])
+        sheet.append(
+            _safe_row([fac.name, fac.department, periods, fac.max_per_week, load, blocks.get(fac.id, 0)])
+        )
 
     for col, width in zip("ABCDEF", [26, 16, 16, 11, 9, 8]):
         sheet.column_dimensions[col].width = width
@@ -237,10 +259,12 @@ def build_csv(assignments: list[Assignment]) -> str:
     )
     for a in sorted(assignments, key=lambda x: (x.day, x.period, x.room_id or "")):
         writer.writerow(
-            [
-                a.id, a.day, a.period, a.duration, a.subject, a.kind,
-                a.division_id or "", a.batch or "", a.faculty_name or "",
-                a.room_id or "", a.source, a.basket_id or "", a.option_id or "",
-            ]
+            _safe_row(
+                [
+                    a.id, a.day, a.period, a.duration, a.subject, a.kind,
+                    a.division_id or "", a.batch or "", a.faculty_name or "",
+                    a.room_id or "", a.source, a.basket_id or "", a.option_id or "",
+                ]
+            )
         )
     return buf.getvalue()

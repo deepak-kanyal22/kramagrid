@@ -4,11 +4,12 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import Response
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 from . import storage
+from .security import require_admin_token, solver_slot, SolverBusyError
 from .dataset import load_active, reset_active, save_active
 from .export import build_csv, build_xlsx
 from .models import (
@@ -42,11 +43,25 @@ PROFILE_DESCRIPTIONS = {
 
 
 class GenerateRequest(BaseModel):
-    profiles: list[str] | None = None
-    time_limit: float = Field(default=2.0, ge=0.5, le=60.0)
+    profiles: list[str] | None = Field(default=None, max_length=3)
+    time_limit: float = Field(default=2.0, ge=0.5, le=30.0)
     pins: dict[str, tuple[str, int, str]] | None = None
     store: bool = True
     seed: int = 42
+
+    @field_validator("profiles")
+    @classmethod
+    def unique_profiles(cls, value: list[str] | None) -> list[str] | None:
+        if value is not None and len(set(value)) != len(value):
+            raise ValueError("profiles must be unique")
+        return value
+
+    @field_validator("pins")
+    @classmethod
+    def bounded_pins(cls, value: dict | None) -> dict | None:
+        if value is not None and len(value) > 500:
+            raise ValueError("pins may contain at most 500 entries")
+        return value
 
 
 class MoveRequest(BaseModel):
@@ -140,14 +155,14 @@ def get_dataset() -> CollegeDataset:
     return load_active()
 
 
-@router.put("/dataset")
+@router.put("/dataset", dependencies=[Depends(require_admin_token)])
 def put_dataset(dataset: CollegeDataset) -> dict:
-    save_active(dataset)
     report = check_feasibility(dataset)
+    save_active(dataset)
     return {"saved": True, "feasibility": report.model_dump()}
 
 
-@router.post("/dataset/reset")
+@router.post("/dataset/reset", dependencies=[Depends(require_admin_token)])
 def reset_dataset() -> dict:
     ds = reset_active()
     return {"dataset": ds.model_dump(), "feasibility": check_feasibility(ds).model_dump()}
@@ -164,7 +179,7 @@ def validate_dataset(dataset: CollegeDataset | None = None) -> FeasibilityReport
 # ---------------------------------------------------------------------------
 
 
-@router.post("/generate", response_model=GenerateResponse)
+@router.post("/generate", response_model=GenerateResponse, dependencies=[Depends(require_admin_token)])
 def generate(req: GenerateRequest) -> GenerateResponse:
     ds = load_active()
     report = check_feasibility(ds)
@@ -178,26 +193,32 @@ def generate(req: GenerateRequest) -> GenerateResponse:
 
     variants: list[Timetable] = []
     try:
-        for i, profile in enumerate(profiles):
-            solver = TimetableSolver(
-                ds,
-                profile=profile,
-                time_limit=req.time_limit,
-                random_seed=req.seed + i,
-            )
-            tt = solver.solve(pins=req.pins)
-            violations = verify_timetable(ds, tt.assignments)
-            if violations:
-                raise HTTPException(
-                    status_code=500,
-                    detail={
-                        "message": "Solver produced an invalid timetable",
-                        "violations": [v.model_dump() for v in violations[:10]],
-                    },
+        with solver_slot():
+            for i, profile in enumerate(profiles):
+                solver = TimetableSolver(
+                    ds,
+                    profile=profile,
+                    time_limit=req.time_limit,
+                    random_seed=req.seed + i,
                 )
-            if req.store:
-                storage.save_schedule(tt)
-            variants.append(tt)
+                tt = solver.solve(pins=req.pins)
+                violations = verify_timetable(ds, tt.assignments)
+                if violations:
+                    raise HTTPException(
+                        status_code=500,
+                        detail={
+                            "message": "Solver produced an invalid timetable",
+                            "violations": [v.model_dump() for v in violations[:10]],
+                        },
+                    )
+                if req.store:
+                    storage.save_schedule(tt)
+                variants.append(tt)
+    except SolverBusyError:
+        raise HTTPException(
+            status_code=429,
+            detail="Solver is busy; retry shortly",
+        ) from None
     except SolverError as exc:
         raise HTTPException(
             status_code=422,
@@ -222,14 +243,14 @@ def get_schedule(schedule_id: str) -> Timetable:
     return _get_or_404(schedule_id)
 
 
-@router.delete("/schedules/{schedule_id}")
+@router.delete("/schedules/{schedule_id}", dependencies=[Depends(require_admin_token)])
 def delete_schedule(schedule_id: str) -> dict:
     if not storage.delete_schedule(schedule_id):
         raise HTTPException(status_code=404, detail=f"Schedule '{schedule_id}' not found")
     return {"deleted": True}
 
 
-@router.post("/schedules/{schedule_id}/publish", response_model=Timetable)
+@router.post("/schedules/{schedule_id}/publish", response_model=Timetable, dependencies=[Depends(require_admin_token)])
 def publish_schedule(schedule_id: str) -> Timetable:
     tt = storage.publish_schedule(schedule_id)
     if tt is None:
@@ -243,7 +264,7 @@ def list_schedule_versions(schedule_id: str) -> dict:
     return {"versions": storage.list_versions(schedule_id)}
 
 
-@router.post("/schedules/{schedule_id}/rollback/{version}", response_model=Timetable)
+@router.post("/schedules/{schedule_id}/rollback/{version}", response_model=Timetable, dependencies=[Depends(require_admin_token)])
 def rollback_schedule(schedule_id: str, version: int) -> Timetable:
     _get_or_404(schedule_id)
     restored = storage.restore_version(schedule_id, version)
@@ -316,7 +337,7 @@ def schedule_view(
 # ---------------------------------------------------------------------------
 
 
-@router.post("/schedules/{schedule_id}/move", response_model=MoveResponse)
+@router.post("/schedules/{schedule_id}/move", response_model=MoveResponse, dependencies=[Depends(require_admin_token)])
 def move_assignment(schedule_id: str, req: MoveRequest) -> MoveResponse:
     ds = load_active()
     tt = _get_or_404(schedule_id)
@@ -352,10 +373,13 @@ def move_assignment(schedule_id: str, req: MoveRequest) -> MoveResponse:
     if req.resolve:
         pin = {req.assignment_id: (req.day, req.period, req.room_id)}
         try:
-            solver = TimetableSolver(
-                ds, profile=tt.profile, time_limit=req.time_limit, random_seed=42
-            )
-            resolved = solver.solve(pins=pin)
+            with solver_slot():
+                solver = TimetableSolver(
+                    ds, profile=tt.profile, time_limit=req.time_limit, random_seed=42
+                )
+                resolved = solver.solve(pins=pin)
+        except SolverBusyError:
+            raise HTTPException(status_code=429, detail="Solver is busy; retry shortly") from None
         except SolverError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
         resolved.id = tt.id

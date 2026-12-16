@@ -261,7 +261,7 @@ class TimetableSolver:
                 hint = canonicalize_placements(
                     ds, greedy_schedule(ds, seeds=range(60), weights=self.weights)
                 )
-        except RuntimeError:
+        except (RuntimeError, ValueError):
             hint = None
 
         model = cp_model.CpModel()

@@ -39,7 +39,52 @@ def default_seed() -> int:
 
 
 def cors_origins() -> list[str]:
-    """Allowed CORS origins for the API (comma-separated env value)."""
-    raw = os.environ.get("KRAMAGRID_CORS_ORIGINS", "*")
-    origins = [o.strip() for o in raw.split(",") if o.strip()]
-    return origins or ["*"]
+    """Explicitly allowed CORS origins (empty by default = same-origin only).
+
+    A wildcard value is intentionally ignored so a browser origin boundary is
+    never disabled by configuration accident.
+    """
+    raw = os.environ.get("KRAMAGRID_CORS_ORIGINS", "")
+    return [o.strip() for o in raw.split(",") if o.strip() and o.strip() != "*"]
+
+
+def api_token() -> str | None:
+    """Optional operator token required on mutating routes when configured."""
+    value = os.environ.get("KRAMAGRID_API_TOKEN", "").strip()
+    return value or None
+
+
+def max_body_bytes() -> int:
+    """Maximum accepted HTTP request body size in bytes."""
+    try:
+        value = int(os.environ.get("KRAMAGRID_MAX_BODY_BYTES", "2000000"))
+    except ValueError:
+        value = 2_000_000
+    return max(1, value)
+
+
+def solver_concurrency() -> int:
+    """Maximum number of concurrent CP-SAT solves in this process."""
+    try:
+        value = int(os.environ.get("KRAMAGRID_SOLVER_CONCURRENCY", "1"))
+    except ValueError:
+        value = 1
+    return max(1, min(8, value))
+
+
+def hsts_enabled() -> bool:
+    """Enable HSTS only when explicitly requested (HTTPS deployments)."""
+    return os.environ.get("KRAMAGRID_ENABLE_HSTS", "").strip().lower() in {
+        "1",
+        "true",
+        "yes",
+    }
+
+
+def docs_disabled() -> bool:
+    """Optionally disable interactive API docs in exposed deployments."""
+    return os.environ.get("KRAMAGRID_DISABLE_DOCS", "").strip().lower() in {
+        "1",
+        "true",
+        "yes",
+    }

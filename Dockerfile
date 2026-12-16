@@ -19,6 +19,10 @@ COPY backend/ backend/
 COPY --from=frontend /app/frontend/dist frontend/dist
 
 WORKDIR /app/backend
+RUN useradd --create-home --uid 10001 appuser \
+    && mkdir -p /app/backend/data \
+    && chown -R appuser:appuser /app
+USER appuser
 EXPOSE 8000
 VOLUME ["/app/backend/data"]
 

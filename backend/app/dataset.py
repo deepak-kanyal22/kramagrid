@@ -18,7 +18,9 @@ def load_json(path: Path) -> CollegeDataset:
 
 def save_json(dataset: CollegeDataset, path: Path) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(dataset.model_dump_json(indent=2) + "\n")
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_text(dataset.model_dump_json(indent=2) + "\n")
+    tmp.replace(path)
 
 
 def load_seed() -> CollegeDataset:

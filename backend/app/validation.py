@@ -9,7 +9,7 @@ Two layers:
 from __future__ import annotations
 
 import math
-from collections import defaultdict
+from collections import Counter, defaultdict
 from typing import Callable
 
 from .models import (
@@ -119,7 +119,8 @@ def validate_dataset(ds: CollegeDataset) -> list[Issue]:
         ("basket", [b.id for b in ds.baskets]),
         ("fixed class", [f.id for f in ds.fixed_classes]),
     ):
-        dupes = sorted({i for i in ids if ids.count(i) > 1})
+        counts = Counter(ids)
+        dupes = sorted(i for i, count in counts.items() if count > 1)
         for dupe in dupes:
             err("duplicate_id", f"Duplicate {label} id '{dupe}'.", dupe)
 

@@ -23,40 +23,40 @@ Severity = Literal["error", "warning", "info"]
 
 
 class UnavailableSlot(BaseModel):
-    day: str
+    day: str = Field(max_length=64)
     period: int = Field(ge=1)
 
 
 class Batch(BaseModel):
-    id: str
+    id: str = Field(max_length=100)
     size: int = Field(gt=0)
 
 
 class Room(BaseModel):
-    id: str
-    name: str
+    id: str = Field(max_length=100)
+    name: str = Field(max_length=200)
     kind: RoomKind
     capacity: int = Field(gt=0)
-    tags: list[str] = []
+    tags: list[str] = Field(default=[], max_length=20)
 
 
 class Faculty(BaseModel):
-    id: str
-    name: str
-    department: str
+    id: str = Field(max_length=100)
+    name: str = Field(max_length=200)
+    department: str = Field(max_length=200)
     max_per_week: int = Field(default=18, gt=0)
     max_per_day: int = Field(default=4, gt=0)
-    unavailable: list[UnavailableSlot] = []
-    tags: list[str] = []
+    unavailable: list[UnavailableSlot] = Field(default=[], max_length=100)
+    tags: list[str] = Field(default=[], max_length=20)
 
 
 class Division(BaseModel):
-    id: str
-    name: str
-    department: str
+    id: str = Field(max_length=100)
+    name: str = Field(max_length=200)
+    department: str = Field(max_length=200)
     year: int = Field(ge=1)
     size: int = Field(gt=0)
-    batches: list[Batch] = []
+    batches: list[Batch] = Field(default=[], max_length=50)
 
 
 class Course(BaseModel):
@@ -66,24 +66,24 @@ class Course(BaseModel):
     A lab course (duration=2, batch='A') becomes one 2-period block for batch A.
     """
 
-    id: str
-    subject: str
-    division_id: str
-    faculty_id: str
+    id: str = Field(max_length=100)
+    subject: str = Field(max_length=200)
+    division_id: str = Field(max_length=100)
+    faculty_id: str = Field(max_length=100)
     kind: CourseKind
     duration: int = Field(default=1, ge=1, le=4)
     sessions_per_week: int = Field(default=1, ge=1, le=12)
-    batch: str | None = None
+    batch: str | None = Field(default=None, max_length=100)
     room_kind: RoomKind = "classroom"
-    room_tag: str | None = None
+    room_tag: str | None = Field(default=None, max_length=100)
 
 
 class BasketOption(BaseModel):
-    id: str
-    subject: str
-    faculty_id: str
+    id: str = Field(max_length=100)
+    subject: str = Field(max_length=200)
+    faculty_id: str = Field(max_length=100)
     room_kind: RoomKind = "classroom"
-    room_tag: str | None = None
+    room_tag: str | None = Field(default=None, max_length=100)
 
 
 class Basket(BaseModel):
@@ -92,51 +92,51 @@ class Basket(BaseModel):
     Students of every division pick one option from each basket.
     """
 
-    id: str
-    name: str
+    id: str = Field(max_length=100)
+    name: str = Field(max_length=200)
     kind: BasketKind
     sessions_per_week: int = Field(default=1, ge=1, le=6)
     duration: int = Field(default=1, ge=1, le=4)
-    options: list[BasketOption] = Field(min_length=1)
+    options: list[BasketOption] = Field(min_length=1, max_length=50)
 
 
 class FixedClass(BaseModel):
     """A pinned class (orientation, seminar, HOD special class)."""
 
-    id: str
-    title: str
-    division_id: str | None = None
-    faculty_id: str | None = None
-    day: str
+    id: str = Field(max_length=100)
+    title: str = Field(max_length=200)
+    division_id: str | None = Field(default=None, max_length=100)
+    faculty_id: str | None = Field(default=None, max_length=100)
+    day: str = Field(max_length=64)
     period: int = Field(ge=1)
     duration: int = Field(default=1, ge=1, le=4)
-    room_id: str | None = None
+    room_id: str | None = Field(default=None, max_length=100)
 
 
 class TimeGrid(BaseModel):
-    days: list[str]
+    days: list[str] = Field(max_length=14)
     periods_per_day: int = Field(default=8, ge=4, le=12)
     lunch_after: int = Field(default=4, ge=1)
-    period_labels: list[str] = []
-    lunch_label: str = "Lunch"
+    period_labels: list[str] = Field(default=[], max_length=14)
+    lunch_label: str = Field(default="Lunch", max_length=100)
 
 
 class Constraints(BaseModel):
-    max_consecutive_periods: int = Field(default=3, ge=1)
-    max_faculty_periods_per_day: int = Field(default=5, ge=1)
+    max_consecutive_periods: int = Field(default=3, ge=1, le=12)
+    max_faculty_periods_per_day: int = Field(default=5, ge=1, le=12)
     elective_rooms_shared: bool = False
 
 
 class CollegeDataset(BaseModel):
-    college: str
-    semester: str = ""
+    college: str = Field(max_length=200)
+    semester: str = Field(default="", max_length=100)
     grid: TimeGrid
-    rooms: list[Room]
-    faculty: list[Faculty]
-    divisions: list[Division]
-    courses: list[Course]
-    baskets: list[Basket] = []
-    fixed_classes: list[FixedClass] = []
+    rooms: list[Room] = Field(max_length=200)
+    faculty: list[Faculty] = Field(max_length=500)
+    divisions: list[Division] = Field(max_length=200)
+    courses: list[Course] = Field(max_length=2000)
+    baskets: list[Basket] = Field(default=[], max_length=100)
+    fixed_classes: list[FixedClass] = Field(default=[], max_length=200)
     constraints: Constraints = Constraints()
 
 

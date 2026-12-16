@@ -58,3 +58,23 @@ def test_csv_has_header_and_all_rows(solved_balanced):
     )
     assert len(lines) == 1 + len(solved_balanced.assignments)
     assert any("CSE-3A-DBMS-LEC#s0" in line for line in lines[1:])
+
+
+def test_exports_neutralize_formula_prefixes(seed_ds, solved_balanced):
+    assignments = [a.model_copy(deep=True) for a in solved_balanced.assignments]
+    assignments[0].subject = "=1+1"
+    assignments[0].faculty_name = " @SUM(A1:A2)"
+
+    workbook = load_workbook(io.BytesIO(build_xlsx(seed_ds, assignments)))
+    values = []
+    for sheet in workbook.worksheets:
+        for row in sheet.iter_rows():
+            for cell in row:
+                values.append(cell.value)
+                assert cell.data_type != "f"
+    assert any(str(v).startswith("'=1+1") for v in values if v is not None)
+    assert any("' @SUM(A1:A2)" in str(v) for v in values if v is not None)
+
+    text = build_csv(assignments)
+    assert "'=1+1" in text
+    assert "' @SUM(A1:A2)" in text

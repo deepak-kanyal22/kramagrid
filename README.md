@@ -120,7 +120,7 @@ Dataset  ──▶  Feasibility pre-check  ──▶  Greedy warm start  ──�
 | Storage | SQLite (schedules + version snapshots) |
 | Exports | openpyxl (Excel), CSV, print CSS |
 | Frontend | React 18, TypeScript, Vite, React Router |
-| Tests | pytest + FastAPI TestClient (98 tests) |
+| Tests | pytest + FastAPI TestClient (111 tests, including security regressions) |
 
 ## Architecture
 
@@ -274,9 +274,14 @@ Interactive documentation with schemas is available at `/docs` (Swagger UI).
 | Variable | Default | Purpose |
 |---|---|---|
 | `KRAMAGRID_DB` | `backend/data/schedules.db` | SQLite database path |
-| `KRAMAGRID_TIME_LIMIT` | `2.0` | Default CP-SAT seconds per variant |
+| `KRAMAGRID_TIME_LIMIT` | `2.0` | Default CP-SAT seconds per variant (API cap: 30s) |
 | `KRAMAGRID_SEED` | `42` | Default solver random seed |
-| `KRAMAGRID_CORS_ORIGINS` | `*` | Comma-separated allowed origins |
+| `KRAMAGRID_CORS_ORIGINS` | _(empty)_ | Comma-separated explicit trusted origins; empty = same-origin only |
+| `KRAMAGRID_API_TOKEN` | _(empty)_ | Optional operator token required via `X-API-Key` on mutating routes |
+| `KRAMAGRID_MAX_BODY_BYTES` | `2000000` | Maximum accepted HTTP request body size |
+| `KRAMAGRID_SOLVER_CONCURRENCY` | `1` | Maximum concurrent CP-SAT solver runs per process |
+| `KRAMAGRID_ENABLE_HSTS` | `false` | Emit HSTS header when serving over HTTPS |
+| `KRAMAGRID_DISABLE_DOCS` | `false` | Disable `/docs`, `/redoc` and `/openapi.json` |
 
 ## Sample dataset
 
@@ -294,7 +299,7 @@ The seeded sample college (`backend/data/seed_college.json`, regenerable with
 
 ```bash
 cd backend
-.venv/bin/pytest -q        # 98 tests: solver, verifier, scorer, exports, API, storage
+.venv/bin/pytest -q        # 111 tests: solver, verifier, scorer, exports, API, storage, security
 ```
 
 The suite covers:
