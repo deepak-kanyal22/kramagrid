@@ -5,10 +5,11 @@ import os
 import pytest
 from fastapi.testclient import TestClient
 
+from app import storage
 from app.dataset import load_seed, reset_active
 from app.heuristic import greedy_schedule
 from app.main import app
-from app.models import Assignment
+from app.models import Assignment, Timetable
 from app.verifier import verify_timetable
 
 
@@ -80,6 +81,8 @@ def test_generated_variant_shape(generated):
     assert generated["metrics"]["score"] > 0
     assert generated["profile"] == "balanced"
     assert generated["status"] == "draft"
+    # Internal dataset snapshot must not leak in API responses.
+    assert "dataset" not in generated
 
 
 def test_generated_schedule_listed_stored_and_verified(client, generated):
@@ -331,3 +334,87 @@ def test_substitutes_endpoint(client, generated):
         params={"faculty_id": "NOPE", "day": "Mon", "period": 1},
     )
     assert missing.status_code == 404
+
+
+def test_schedule_uses_dataset_snapshot_after_active_dataset_edit(client, generated):
+    sid = generated["id"]
+    ds = client.get("/api/dataset").json()
+    current = client.get(f"/api/schedules/{sid}").json()
+    target = next(
+        a for a in current["assignments"] if a["source"] == "core" and a["faculty_id"]
+    )
+    fac = next(f for f in ds["faculty"] if f["id"] == target["faculty_id"])
+    fac["unavailable"].append({"day": target["day"], "period": target["period"]})
+
+    saved = client.put("/api/dataset", json=ds)
+    assert saved.status_code == 200
+    try:
+        # The old schedule is pinned to the dataset it was generated from, so
+        # the new unavailability must not make it invalid.
+        verified = client.get(f"/api/schedules/{sid}/verify").json()
+        assert verified["valid"] is True
+        assert verified["violations"] == []
+        from urllib.parse import quote
+
+        placements = client.get(
+            f"/api/schedules/{sid}/where-can-this-go/{quote(target['id'], safe='')}"
+        ).json()["placements"]
+        assert isinstance(placements, list)
+        assert client.get(f"/api/schedules/{sid}/export.xlsx").status_code == 200
+    finally:
+        assert client.post("/api/dataset/reset").status_code == 200
+
+
+def _valid_timetable_payload(client, sid: str) -> Timetable:
+    data = client.get(f"/api/schedules/{sid}").json()
+    tt = Timetable.model_validate(data)
+    tt.dataset = load_seed()
+    return tt
+
+
+def test_publish_rejects_invalid_schedule(client, generated):
+    base = _valid_timetable_payload(client, generated["id"])
+    bad = base.model_copy(deep=True)
+    bad.id = "invalid-publish"
+    bad.version = 1
+    bad.status = "draft"
+    bad.assignments[0].day = "Notaday"
+    storage.save_schedule(bad)
+    try:
+        r = client.post("/api/schedules/invalid-publish/publish")
+        assert r.status_code == 422
+        detail = r.json()["detail"]
+        assert "Cannot publish an invalid timetable" in detail["message"]
+        assert detail["violations"]
+        stored = client.get("/api/schedules/invalid-publish").json()
+        assert stored["status"] == "draft"
+    finally:
+        storage.delete_schedule("invalid-publish")
+
+
+def test_rollback_rejects_invalid_version(client, generated):
+    base = _valid_timetable_payload(client, generated["id"])
+    bad_v1 = base.model_copy(deep=True)
+    bad_v1.id = "rollback-bad"
+    bad_v1.version = 1
+    bad_v1.status = "draft"
+    bad_v1.assignments[0].day = "Notaday"
+    storage.save_schedule(bad_v1)
+
+    good_v2 = base.model_copy(deep=True)
+    good_v2.id = "rollback-bad"
+    good_v2.version = 2
+    good_v2.status = "draft"
+    storage.save_schedule(good_v2)
+    try:
+        r = client.post("/api/schedules/rollback-bad/rollback/1")
+        assert r.status_code == 422
+        detail = r.json()["detail"]
+        assert "Cannot restore an invalid timetable" in detail["message"]
+        assert detail["violations"]
+        stored = client.get("/api/schedules/rollback-bad").json()
+        assert stored["version"] == 2
+        assert stored["status"] == "draft"
+        assert client.get("/api/schedules/rollback-bad/verify").json()["valid"] is True
+    finally:
+        storage.delete_schedule("rollback-bad")

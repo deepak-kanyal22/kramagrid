@@ -1,8 +1,12 @@
 """Tests for SQLite schedule storage and version history."""
 
+import json
+import sqlite3
+
 import pytest
 
 from app import storage
+from app.dataset import load_seed
 from app.models import Timetable
 
 
@@ -13,7 +17,9 @@ def temp_db(tmp_path, monkeypatch):
     yield
 
 
-def make_tt(tt_id="sched1", version=1, name="Balanced", status="draft") -> Timetable:
+def make_tt(
+    tt_id="sched1", version=1, name="Balanced", status="draft", dataset=None
+) -> Timetable:
     return Timetable(
         id=tt_id,
         name=name,
@@ -23,7 +29,94 @@ def make_tt(tt_id="sched1", version=1, name="Balanced", status="draft") -> Timet
         metrics=None,
         status=status,
         version=version,
+        dataset=dataset,
     )
+
+
+def test_dataset_snapshot_roundtrip():
+    ds = load_seed()
+    storage.save_schedule(make_tt(dataset=ds))
+    loaded = storage.get_schedule("sched1")
+    assert loaded is not None
+    assert loaded.dataset is not None
+    assert loaded.dataset.college == ds.college
+    assert loaded.dataset.semester == ds.semester
+    assert len(loaded.dataset.courses) == len(ds.courses)
+
+
+def test_version_restore_restores_dataset_snapshot():
+    ds1 = load_seed()
+    ds2 = ds1.model_copy(deep=True)
+    ds2.college = "Edited College"
+    storage.save_schedule(make_tt(version=1, name="First", dataset=ds1))
+    storage.save_schedule(make_tt(version=2, name="Second", dataset=ds2))
+
+    old = storage.get_version("sched1", 1)
+    assert old is not None and old.dataset is not None
+    assert old.dataset.college == ds1.college
+
+    restored = storage.restore_version("sched1", 1)
+    assert restored is not None and restored.dataset is not None
+    assert restored.version == 3
+    assert restored.dataset.college == ds1.college
+    # The restored live row still carries the old dataset, while the
+    # pre-restore version snapshot keeps the newer dataset.
+    v2 = storage.get_version("sched1", 2)
+    assert v2 is not None and v2.dataset is not None
+    assert v2.dataset.college == "Edited College"
+
+
+def test_legacy_database_is_migrated_with_dataset_column(tmp_path, monkeypatch):
+    legacy = tmp_path / "legacy.db"
+    conn = sqlite3.connect(legacy)
+    conn.execute(
+        """
+        CREATE TABLE schedules (
+            id TEXT PRIMARY KEY,
+            name TEXT NOT NULL,
+            profile TEXT NOT NULL,
+            created_at TEXT NOT NULL,
+            status TEXT NOT NULL DEFAULT 'draft',
+            version INTEGER NOT NULL DEFAULT 1,
+            score REAL,
+            metrics_json TEXT,
+            assignments_json TEXT NOT NULL
+        )
+        """
+    )
+    conn.execute(
+        """
+        CREATE TABLE schedule_versions (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            schedule_id TEXT NOT NULL,
+            version INTEGER NOT NULL,
+            name TEXT NOT NULL,
+            profile TEXT NOT NULL,
+            created_at TEXT NOT NULL,
+            status TEXT NOT NULL,
+            score REAL,
+            metrics_json TEXT,
+            assignments_json TEXT NOT NULL,
+            saved_at TEXT NOT NULL,
+            UNIQUE(schedule_id, version)
+        )
+        """
+    )
+    conn.execute(
+        "INSERT INTO schedules (id, name, profile, created_at, status, version, assignments_json) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?)",
+        ("legacy", "Legacy", "balanced", "2026-01-01T00:00:00+00:00", "draft", 1, json.dumps([])),
+    )
+    conn.commit()
+    conn.close()
+    monkeypatch.setenv("KRAMAGRID_DB", str(legacy))
+
+    loaded = storage.get_schedule("legacy")
+    assert loaded is not None
+    assert loaded.dataset is None
+    # Column was added, so saving a snapshot now works on the old DB.
+    storage.save_schedule(loaded.model_copy(update={"dataset": load_seed(), "version": 2}))
+    assert storage.get_schedule("legacy").dataset.college == load_seed().college
 
 
 def test_save_and_get_roundtrip():

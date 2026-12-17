@@ -215,6 +215,10 @@ class Timetable(BaseModel):
     metrics: ScheduleMetrics | None = None
     status: Literal["draft", "published", "archived"] = "draft"
     version: int = 1
+    # Immutable snapshot of the dataset this timetable was generated/edited
+    # against. Excluded from API responses (it is internal server state and
+    # would otherwise duplicate the whole dataset in every response).
+    dataset: CollegeDataset | None = Field(default=None, exclude=True)
 
 
 class VariantSummary(BaseModel):

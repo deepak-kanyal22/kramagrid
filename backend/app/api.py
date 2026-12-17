@@ -103,6 +103,27 @@ def _get_or_404(schedule_id: str) -> Timetable:
     return tt
 
 
+def _dataset_for(tt: Timetable) -> CollegeDataset:
+    """The dataset snapshot a timetable was generated/edited against.
+
+    Legacy rows saved before snapshots existed fall back to the active dataset.
+    """
+    return tt.dataset if tt.dataset is not None else load_active()
+
+
+def _verify_timetable_or_422(ds: CollegeDataset, tt: Timetable, action: str) -> None:
+    """Refuse state-changing actions that would persist/publish an invalid timetable."""
+    violations = verify_timetable(ds, tt.assignments)
+    if violations:
+        raise HTTPException(
+            status_code=422,
+            detail={
+                "message": f"Cannot {action} an invalid timetable",
+                "violations": [v.model_dump() for v in violations[:20]],
+            },
+        )
+
+
 def _filter_assignments(
     ds: CollegeDataset, assignments: list[Assignment], by: str, target: str
 ) -> list[Assignment]:
@@ -211,6 +232,7 @@ def generate(req: GenerateRequest) -> GenerateResponse:
                             "violations": [v.model_dump() for v in violations[:10]],
                         },
                     )
+                tt.dataset = ds.model_copy(deep=True)
                 if req.store:
                     storage.save_schedule(tt)
                 variants.append(tt)
@@ -252,10 +274,12 @@ def delete_schedule(schedule_id: str) -> dict:
 
 @router.post("/schedules/{schedule_id}/publish", response_model=Timetable, dependencies=[Depends(require_admin_token)])
 def publish_schedule(schedule_id: str) -> Timetable:
-    tt = storage.publish_schedule(schedule_id)
-    if tt is None:
+    tt = _get_or_404(schedule_id)
+    _verify_timetable_or_422(_dataset_for(tt), tt, "publish")
+    published = storage.publish_schedule(schedule_id)
+    if published is None:
         raise HTTPException(status_code=404, detail=f"Schedule '{schedule_id}' not found")
-    return tt
+    return published
 
 
 @router.get("/schedules/{schedule_id}/versions")
@@ -266,7 +290,15 @@ def list_schedule_versions(schedule_id: str) -> dict:
 
 @router.post("/schedules/{schedule_id}/rollback/{version}", response_model=Timetable, dependencies=[Depends(require_admin_token)])
 def rollback_schedule(schedule_id: str, version: int) -> Timetable:
-    _get_or_404(schedule_id)
+    current = _get_or_404(schedule_id)
+    old = storage.get_version(schedule_id, version)
+    if old is None:
+        raise HTTPException(
+            status_code=404,
+            detail=f"Version {version} not found for schedule '{schedule_id}'",
+        )
+    ds = old.dataset if old.dataset is not None else _dataset_for(current)
+    _verify_timetable_or_422(ds, old, "restore")
     restored = storage.restore_version(schedule_id, version)
     if restored is None:
         raise HTTPException(
@@ -284,8 +316,8 @@ def substitute_suggestions(
     period: int = Query(..., ge=1),
 ) -> dict:
     """Qualified, free colleagues who could cover a class at (day, period)."""
-    ds = load_active()
     tt = _get_or_404(schedule_id)
+    ds = _dataset_for(tt)
     result = suggest_substitutes(ds, tt.assignments, faculty_id, day, period)
     if result is None:
         raise HTTPException(
@@ -297,8 +329,8 @@ def substitute_suggestions(
 
 @router.get("/schedules/{schedule_id}/verify")
 def verify_schedule(schedule_id: str) -> dict:
-    ds = load_active()
     tt = _get_or_404(schedule_id)
+    ds = _dataset_for(tt)
     violations = verify_timetable(ds, tt.assignments)
     return {"valid": not violations, "violations": [v.model_dump() for v in violations]}
 
@@ -309,8 +341,8 @@ def verify_schedule(schedule_id: str) -> dict:
 )
 def where_can_this_go(schedule_id: str, assignment_id: str) -> WhereCanThisGoResponse:
     """Every valid (day, period, room) placement for one assignment."""
-    ds = load_active()
     tt = _get_or_404(schedule_id)
+    ds = _dataset_for(tt)
     if not any(a.id == assignment_id for a in tt.assignments):
         raise HTTPException(status_code=404, detail=f"Assignment '{assignment_id}' not found")
     placements = find_valid_placements(ds, tt.assignments, assignment_id)
@@ -326,8 +358,8 @@ def schedule_view(
     by: str = Query(default="division"),
     target: str = Query(alias="id"),
 ) -> dict:
-    ds = load_active()
     tt = _get_or_404(schedule_id)
+    ds = _dataset_for(tt)
     filtered = _filter_assignments(ds, tt.assignments, by, target)
     return {"by": by, "id": target, "assignments": [a.model_dump() for a in filtered]}
 
@@ -339,8 +371,9 @@ def schedule_view(
 
 @router.post("/schedules/{schedule_id}/move", response_model=MoveResponse, dependencies=[Depends(require_admin_token)])
 def move_assignment(schedule_id: str, req: MoveRequest) -> MoveResponse:
-    ds = load_active()
     tt = _get_or_404(schedule_id)
+    ds = _dataset_for(tt)
+    snapshot = tt.dataset if tt.dataset is not None else ds.model_copy(deep=True)
     assignments = [a.model_copy(deep=True) for a in tt.assignments]
     idx = next((i for i, a in enumerate(assignments) if a.id == req.assignment_id), None)
     if idx is None:
@@ -386,6 +419,7 @@ def move_assignment(schedule_id: str, req: MoveRequest) -> MoveResponse:
         resolved.version = tt.version + 1
         resolved.status = "draft"
         resolved.created_at = datetime.now(timezone.utc).isoformat()
+        resolved.dataset = snapshot.model_copy(deep=True)
         violations = verify_timetable(ds, resolved.assignments)
         if violations:
             return MoveResponse(valid=False, violations=violations, schedule=None)
@@ -418,6 +452,7 @@ def move_assignment(schedule_id: str, req: MoveRequest) -> MoveResponse:
     updated = tt.model_copy(deep=True)
     updated.assignments = assignments
     updated.metrics = compute_metrics(ds, assignments)
+    updated.dataset = snapshot.model_copy(deep=True)
     updated.version = tt.version + 1
     updated.status = "draft"
     updated.created_at = datetime.now(timezone.utc).isoformat()
@@ -432,8 +467,8 @@ def move_assignment(schedule_id: str, req: MoveRequest) -> MoveResponse:
 
 @router.get("/schedules/{schedule_id}/export.xlsx")
 def export_xlsx(schedule_id: str) -> Response:
-    ds = load_active()
     tt = _get_or_404(schedule_id)
+    ds = _dataset_for(tt)
     data = build_xlsx(ds, tt.assignments)
     return Response(
         content=data,

@@ -19,6 +19,14 @@ def _now() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
+def _ensure_columns(conn: sqlite3.Connection, table: str, columns: dict[str, str]) -> None:
+    """Add columns introduced after a database was first created."""
+    existing = {row["name"] for row in conn.execute(f"PRAGMA table_info({table})")}
+    for name, ddl in columns.items():
+        if name not in existing:
+            conn.execute(f"ALTER TABLE {table} ADD COLUMN {name} {ddl}")
+
+
 def _connect() -> sqlite3.Connection:
     path = _db_path()
     Path(path).parent.mkdir(parents=True, exist_ok=True)
@@ -35,7 +43,8 @@ def _connect() -> sqlite3.Connection:
             version INTEGER NOT NULL DEFAULT 1,
             score REAL,
             metrics_json TEXT,
-            assignments_json TEXT NOT NULL
+            assignments_json TEXT NOT NULL,
+            dataset_json TEXT
         )
         """
     )
@@ -52,21 +61,27 @@ def _connect() -> sqlite3.Connection:
             score REAL,
             metrics_json TEXT,
             assignments_json TEXT NOT NULL,
+            dataset_json TEXT,
             saved_at TEXT NOT NULL,
             UNIQUE(schedule_id, version)
         )
         """
     )
+    _ensure_columns(conn, "schedules", {"dataset_json": "TEXT"})
+    _ensure_columns(conn, "schedule_versions", {"dataset_json": "TEXT"})
     return conn
 
 
 def _row_to_timetable(row: sqlite3.Row) -> Timetable:
-    from .models import Assignment, ScheduleMetrics
+    from .models import Assignment, CollegeDataset, ScheduleMetrics
 
     metrics = None
     if row["metrics_json"]:
         metrics = ScheduleMetrics.model_validate_json(row["metrics_json"])
     assignments = [Assignment.model_validate(a) for a in json.loads(row["assignments_json"])]
+    dataset = None
+    if row["dataset_json"]:
+        dataset = CollegeDataset.model_validate_json(row["dataset_json"])
     return Timetable(
         id=row["schedule_id"] if "schedule_id" in row.keys() else row["id"],
         name=row["name"],
@@ -76,6 +91,7 @@ def _row_to_timetable(row: sqlite3.Row) -> Timetable:
         metrics=metrics,
         status=row["status"],
         version=row["version"],
+        dataset=dataset,
     )
 
 
@@ -94,8 +110,8 @@ def _snapshot_current(conn: sqlite3.Connection, schedule_id: str) -> None:
         """
         INSERT INTO schedule_versions
             (schedule_id, version, name, profile, created_at, status, score,
-             metrics_json, assignments_json, saved_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+             metrics_json, assignments_json, dataset_json, saved_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         """,
         (
             row["id"],
@@ -107,6 +123,7 @@ def _snapshot_current(conn: sqlite3.Connection, schedule_id: str) -> None:
             row["score"],
             row["metrics_json"],
             row["assignments_json"],
+            row["dataset_json"],
             _now(),
         ),
     )
@@ -119,8 +136,8 @@ def save_schedule(tt: Timetable) -> Timetable:
         conn.execute(
             """
             INSERT INTO schedules (id, name, profile, created_at, status, version, score,
-                                   metrics_json, assignments_json)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                                   metrics_json, assignments_json, dataset_json)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT(id) DO UPDATE SET
                 name = excluded.name,
                 profile = excluded.profile,
@@ -129,7 +146,8 @@ def save_schedule(tt: Timetable) -> Timetable:
                 version = excluded.version,
                 score = excluded.score,
                 metrics_json = excluded.metrics_json,
-                assignments_json = excluded.assignments_json
+                assignments_json = excluded.assignments_json,
+                dataset_json = excluded.dataset_json
             """,
             (
                 tt.id,
@@ -141,6 +159,7 @@ def save_schedule(tt: Timetable) -> Timetable:
                 tt.metrics.score if tt.metrics else None,
                 tt.metrics.model_dump_json() if tt.metrics else None,
                 json.dumps([a.model_dump() for a in tt.assignments]),
+                tt.dataset.model_dump_json() if tt.dataset else None,
             ),
         )
     return tt
@@ -261,7 +280,7 @@ def restore_version(schedule_id: str, version: int) -> Timetable | None:
             """
             UPDATE schedules SET
                 name = ?, profile = ?, created_at = ?, status = 'draft', version = ?,
-                score = ?, metrics_json = ?, assignments_json = ?
+                score = ?, metrics_json = ?, assignments_json = ?, dataset_json = ?
             WHERE id = ?
             """,
             (
@@ -272,6 +291,7 @@ def restore_version(schedule_id: str, version: int) -> Timetable | None:
                 old["score"],
                 old["metrics_json"],
                 old["assignments_json"],
+                old["dataset_json"],
                 schedule_id,
             ),
         )
