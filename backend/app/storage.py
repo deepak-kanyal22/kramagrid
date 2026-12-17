@@ -129,40 +129,54 @@ def _snapshot_current(conn: sqlite3.Connection, schedule_id: str) -> None:
     )
 
 
+def _save_schedule_row(conn: sqlite3.Connection, tt: Timetable) -> None:
+    _snapshot_current(conn, tt.id)
+    conn.execute(
+        """
+        INSERT INTO schedules (id, name, profile, created_at, status, version, score,
+                               metrics_json, assignments_json, dataset_json)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(id) DO UPDATE SET
+            name = excluded.name,
+            profile = excluded.profile,
+            created_at = excluded.created_at,
+            status = excluded.status,
+            version = excluded.version,
+            score = excluded.score,
+            metrics_json = excluded.metrics_json,
+            assignments_json = excluded.assignments_json,
+            dataset_json = excluded.dataset_json
+        """,
+        (
+            tt.id,
+            tt.name,
+            tt.profile,
+            tt.created_at,
+            tt.status,
+            tt.version,
+            tt.metrics.score if tt.metrics else None,
+            tt.metrics.model_dump_json() if tt.metrics else None,
+            json.dumps([a.model_dump() for a in tt.assignments]),
+            tt.dataset.model_dump_json() if tt.dataset else None,
+        ),
+    )
+
+
 def save_schedule(tt: Timetable) -> Timetable:
     """Insert or update a timetable (upsert by id), snapshotting the old version."""
     with _connect() as conn:
-        _snapshot_current(conn, tt.id)
-        conn.execute(
-            """
-            INSERT INTO schedules (id, name, profile, created_at, status, version, score,
-                                   metrics_json, assignments_json, dataset_json)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-            ON CONFLICT(id) DO UPDATE SET
-                name = excluded.name,
-                profile = excluded.profile,
-                created_at = excluded.created_at,
-                status = excluded.status,
-                version = excluded.version,
-                score = excluded.score,
-                metrics_json = excluded.metrics_json,
-                assignments_json = excluded.assignments_json,
-                dataset_json = excluded.dataset_json
-            """,
-            (
-                tt.id,
-                tt.name,
-                tt.profile,
-                tt.created_at,
-                tt.status,
-                tt.version,
-                tt.metrics.score if tt.metrics else None,
-                tt.metrics.model_dump_json() if tt.metrics else None,
-                json.dumps([a.model_dump() for a in tt.assignments]),
-                tt.dataset.model_dump_json() if tt.dataset else None,
-            ),
-        )
+        _save_schedule_row(conn, tt)
     return tt
+
+
+def save_schedules(timetables: list[Timetable]) -> list[Timetable]:
+    """Save several timetables in one transaction: all succeed or none do."""
+    if not timetables:
+        return []
+    with _connect() as conn:
+        for tt in timetables:
+            _save_schedule_row(conn, tt)
+    return timetables
 
 
 def get_schedule(schedule_id: str) -> Timetable | None:

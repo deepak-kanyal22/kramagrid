@@ -234,8 +234,6 @@ def generate(req: GenerateRequest) -> GenerateResponse:
                         },
                     )
                 tt.dataset = ds.model_copy(deep=True)
-                if req.store:
-                    storage.save_schedule(tt)
                 variants.append(tt)
     except SolverBusyError:
         raise HTTPException(
@@ -248,6 +246,10 @@ def generate(req: GenerateRequest) -> GenerateResponse:
             detail={"message": str(exc), "feasibility": report.model_dump()},
         ) from exc
 
+    # Only persist once every requested variant has been solved and verified,
+    # so a failed profile never leaves earlier variants partially saved.
+    if req.store:
+        storage.save_schedules(variants)
     return GenerateResponse(variants=variants, diagnostics=report)
 
 

@@ -418,3 +418,32 @@ def test_rollback_rejects_invalid_version(client, generated):
         assert client.get("/api/schedules/rollback-bad/verify").json()["valid"] is True
     finally:
         storage.delete_schedule("rollback-bad")
+
+
+def test_generate_failure_does_not_partially_save(client, generated, monkeypatch):
+    import app.api as api_module
+    from app.solver import SolverError, TimetableSolver as RealSolver
+
+    before = {s["id"] for s in client.get("/api/schedules").json()["schedules"]}
+    calls = {"n": 0}
+
+    class FailingSecondVariant:
+        def __init__(self, *args, **kwargs):
+            self._args = args
+            self._kwargs = kwargs
+
+        def solve(self, pins=None):
+            calls["n"] += 1
+            if calls["n"] == 2:
+                raise SolverError("simulated failure on second profile")
+            return RealSolver(*self._args, **self._kwargs).solve(pins=pins)
+
+    monkeypatch.setattr(api_module, "TimetableSolver", FailingSecondVariant)
+    r = client.post(
+        "/api/generate",
+        json={"profiles": ["balanced", "student-comfort"], "time_limit": 0.5},
+    )
+    assert r.status_code == 422
+    assert "simulated failure" in r.json()["detail"]["message"]
+    after = {s["id"] for s in client.get("/api/schedules").json()["schedules"]}
+    assert after == before

@@ -190,6 +190,15 @@ def test_publish_switches_previous_published_to_draft():
     assert storage.publish_schedule("missing") is None
 
 
+def test_save_schedules_saves_all_rows():
+    a = make_tt("a", version=1, name="Alpha")
+    b = make_tt("b", version=1, name="Beta")
+    saved = storage.save_schedules([a, b])
+    assert [t.id for t in saved] == ["a", "b"]
+    assert {row["id"] for row in storage.list_schedules()} == {"a", "b"}
+    assert storage.save_schedules([]) == []
+
+
 def test_list_schedules_returns_summaries():
     storage.save_schedule(make_tt("a", version=1, name="Alpha"))
     storage.save_schedule(make_tt("b", version=2, name="Beta"))
