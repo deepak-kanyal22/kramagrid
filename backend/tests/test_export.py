@@ -3,8 +3,10 @@
 import io
 
 from openpyxl import load_workbook
+from openpyxl.utils import get_column_letter
 
 from app.export import build_csv, build_xlsx
+from app.models import Assignment
 
 
 def test_xlsx_is_valid_workbook_with_expected_sheets(seed_ds, solved_balanced):
@@ -40,6 +42,49 @@ def test_xlsx_division_sheet_contains_classes(seed_ds, solved_balanced):
     assert "Database Management Systems" in joined
     assert "Elective" in joined
     assert "Lunch" in joined
+
+
+def test_xlsx_division_sheet_keeps_concurrent_batch_labs(seed_ds):
+    div = next(d for d in seed_ds.divisions if len(d.batches) >= 2)
+    day = seed_ds.grid.days[0]
+    base = dict(
+        source="core",
+        kind="lab",
+        day=day,
+        period=1,
+        duration=2,
+        division_id=div.id,
+        faculty_id="F01",
+        faculty_name="Faculty One",
+        room_id="L-101",
+        room_name="Lab 1",
+    )
+    a = Assignment(
+        id="batch-a#s0",
+        subject="Batch A Networks Lab",
+        batch=div.batches[0].id,
+        **base,
+    )
+    b = Assignment(
+        id="batch-b#s0",
+        subject="Batch B Compiler Lab",
+        batch=div.batches[1].id,
+        **base,
+    )
+    wb = load_workbook(io.BytesIO(build_xlsx(seed_ds, [a, b])))
+    sheet = wb[div.id[:31]]
+    matches = [
+        (cell.row, cell.column, str(cell.value))
+        for row in sheet.iter_rows()
+        for cell in row
+        if cell.value and "Batch A Networks Lab" in str(cell.value)
+    ]
+    assert len(matches) == 1
+    row, col, text = matches[0]
+    assert "Batch B Compiler Lab" in text
+    # Both periods of the concurrent labs stay merged under one cell.
+    ref = f"{get_column_letter(col)}{row}:{get_column_letter(col)}{row + 1}"
+    assert ref in {str(rng) for rng in sheet.merged_cells.ranges}
 
 
 def test_xlsx_faculty_sheet_lists_everyone(seed_ds, solved_balanced):

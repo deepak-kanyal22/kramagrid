@@ -118,21 +118,24 @@ def _division_sheet(wb: Workbook, ds: CollegeDataset, assignments: list[Assignme
         or a.source == "elective"
     ]
 
-    # map (day, period) -> cell text (electives merged per time slot)
-    cell_blocks: dict[tuple[str, int], tuple[str, str, int]] = {}
+    # map (day, period) -> all blocks starting there. A division can have
+    # concurrent batch labs in the same slot, so never overwrite earlier ones.
+    cell_blocks: dict[tuple[str, int], list[tuple[str, str, int]]] = defaultdict(list)
     elective_groups: dict[tuple[str, int], list[Assignment]] = defaultdict(list)
     for a in div_assigns:
         if a.source == "elective":
             elective_groups[(a.day, a.period)].append(a)
         else:
-            cell_blocks[(a.day, a.period)] = (a.kind, _block_text(a), a.duration)
+            cell_blocks[(a.day, a.period)].append((a.kind, _block_text(a), a.duration))
 
     for (day, period), group in elective_groups.items():
         group = sorted(group, key=lambda x: x.option_id or "")
         lines = ["Elective — choose one:"]
         for a in group:
             lines.append(f"• {a.subject} ({a.room_id or '?'}, {a.faculty_name or '?'})")
-        cell_blocks[(day, period)] = ("elective", "\n".join(lines), max(a.duration for a in group))
+        cell_blocks[(day, period)].append(
+            ("elective", "\n".join(lines), max(a.duration for a in group))
+        )
 
     # title row
     sheet.cell(
@@ -182,27 +185,39 @@ def _division_sheet(wb: Workbook, ds: CollegeDataset, assignments: list[Assignme
         for p in range(1, P + 1):
             if (day, p) in merged_cells:
                 continue
-            block = cell_blocks.get((day, p))
-            if block is None:
+            blocks = cell_blocks.get((day, p))
+            if not blocks:
                 cell = sheet.cell(row=row_of_period[p], column=col, value="")
                 cell.border = BORDER
                 continue
-            kind, text, duration = block
+            ordered = sorted(blocks, key=lambda b: (b[0], b[1]))
+            kinds = {b[0] for b in ordered}
+            kind = ordered[0][0] if len(kinds) == 1 else "mixed"
+            text = "\n\n".join(b[1] for b in ordered)
+            duration = max(b[2] for b in ordered)
             start_row = row_of_period[p]
-            end_row = row_of_period.get(p + duration - 1, start_row)
+            end_period = min(P, p + duration - 1)
+            end_row = row_of_period.get(end_period, start_row)
+            # Merge only when no other block starts inside the span (or was
+            # already merged from an overlapping block); otherwise show the
+            # combined text in the start cell and render later blocks normally.
+            can_merge = end_row > start_row and all(
+                (day, q) not in merged_cells and (day, q) not in cell_blocks
+                for q in range(p + 1, end_period + 1)
+            )
             cell = sheet.cell(row=start_row, column=col, value=_safe_cell(text))
             cell.fill = PatternFill("solid", fgColor=KIND_FILL.get(kind, "FFFFFF"))
             cell.font = Font(size=9)
             cell.alignment = Alignment(wrap_text=True, vertical="top")
             cell.border = BORDER
-            if end_row > start_row:
+            if can_merge:
                 sheet.merge_cells(
                     start_row=start_row, start_column=col, end_row=end_row, end_column=col
                 )
                 for r in range(start_row, end_row + 1):
                     sheet.cell(row=r, column=col).border = BORDER
-            for q in range(p + 1, min(P, p + duration - 1) + 1):
-                merged_cells.add((day, q))
+                for q in range(p + 1, end_period + 1):
+                    merged_cells.add((day, q))
 
     sheet.column_dimensions["A"].width = 8
     sheet.column_dimensions["B"].width = 14
