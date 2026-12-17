@@ -7,6 +7,7 @@ code.
 
 from __future__ import annotations
 
+import math
 import os
 from pathlib import Path
 
@@ -22,12 +23,14 @@ def db_path() -> str:
 
 
 def default_time_limit() -> float:
-    """Default CP-SAT time budget per variant, in seconds."""
+    """Default CP-SAT time budget per variant, in seconds (clamped 0.5-30)."""
     try:
         value = float(os.environ.get("KRAMAGRID_TIME_LIMIT", "2.0"))
     except ValueError:
         value = 2.0
-    return max(0.5, value)
+    if not math.isfinite(value):
+        value = 2.0
+    return max(0.5, min(30.0, value))
 
 
 def default_seed() -> int:

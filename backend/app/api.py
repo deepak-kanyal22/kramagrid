@@ -9,6 +9,7 @@ from fastapi.responses import Response
 from pydantic import BaseModel, Field, field_validator
 
 from . import storage
+from .config import default_seed, default_time_limit
 from .security import require_admin_token, solver_slot, SolverBusyError
 from .dataset import load_active, reset_active, save_active
 from .export import build_csv, build_xlsx
@@ -44,10 +45,10 @@ PROFILE_DESCRIPTIONS = {
 
 class GenerateRequest(BaseModel):
     profiles: list[str] | None = Field(default=None, max_length=3)
-    time_limit: float = Field(default=2.0, ge=0.5, le=30.0)
+    time_limit: float = Field(default_factory=default_time_limit, ge=0.5, le=30.0)
     pins: dict[str, tuple[str, int, str]] | None = None
     store: bool = True
-    seed: int = 42
+    seed: int = Field(default_factory=default_seed)
 
     @field_validator("profiles")
     @classmethod
