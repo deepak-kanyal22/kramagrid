@@ -190,6 +190,16 @@ def test_publish_switches_previous_published_to_draft():
     assert storage.publish_schedule("missing") is None
 
 
+def test_get_published_schedule_returns_only_published():
+    storage.save_schedule(make_tt("draft", version=1, status="draft"))
+    assert storage.get_published_schedule() is None
+    storage.save_schedule(make_tt("published", version=1, status="published"))
+    published = storage.get_published_schedule()
+    assert published is not None
+    assert published.id == "published"
+    assert published.status == "published"
+
+
 def test_save_schedules_saves_all_rows():
     a = make_tt("a", version=1, name="Alpha")
     b = make_tt("b", version=1, name="Beta")

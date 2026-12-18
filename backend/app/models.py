@@ -229,6 +229,31 @@ class VariantSummary(BaseModel):
     created_at: str
 
 
+class StudentDivision(BaseModel):
+    """Minimal division metadata needed to render a student timetable."""
+
+    id: str
+    name: str
+    year: int
+    batches: list[Batch]
+
+
+class StudentTimetable(BaseModel):
+    """Published-only timetable payload for students/public view."""
+
+    id: str
+    name: str
+    profile: str
+    created_at: str
+    version: int
+    status: Literal["published"] = "published"
+    grid: TimeGrid
+    divisions: list[StudentDivision]
+    assignments: list[Assignment]
+    division_id: str | None = None
+    batch: str | None = None
+
+
 class GenerateResponse(BaseModel):
     variants: list[Timetable]
     diagnostics: FeasibilityReport

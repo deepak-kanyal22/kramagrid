@@ -185,6 +185,16 @@ def get_schedule(schedule_id: str) -> Timetable | None:
     return _row_to_timetable(row) if row else None
 
 
+def get_published_schedule() -> Timetable | None:
+    """Return the currently published timetable, if any."""
+    with _connect() as conn:
+        row = conn.execute(
+            "SELECT * FROM schedules WHERE status = 'published' "
+            "ORDER BY created_at DESC LIMIT 1"
+        ).fetchone()
+    return _row_to_timetable(row) if row else None
+
+
 def list_schedules() -> list[dict]:
     with _connect() as conn:
         rows = conn.execute(

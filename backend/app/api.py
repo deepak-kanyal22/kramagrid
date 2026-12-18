@@ -18,6 +18,8 @@ from .models import (
     CollegeDataset,
     FeasibilityReport,
     GenerateResponse,
+    StudentDivision,
+    StudentTimetable,
     Timetable,
     Violation,
 )
@@ -261,6 +263,70 @@ def generate(req: GenerateRequest) -> GenerateResponse:
 @router.get("/schedules")
 def list_schedules() -> dict:
     return {"schedules": storage.list_schedules()}
+
+
+# ---------------------------------------------------------------------------
+# public/student view (published timetable only)
+# ---------------------------------------------------------------------------
+
+
+def _student_assignments(
+    ds: CollegeDataset,
+    assignments: list[Assignment],
+    division_id: str | None,
+    batch: str | None,
+) -> list[Assignment]:
+    if division_id is None:
+        if batch is not None:
+            raise HTTPException(status_code=400, detail="batch requires division_id")
+        return assignments
+    div = next((d for d in ds.divisions if d.id == division_id), None)
+    if div is None:
+        raise HTTPException(status_code=400, detail=f"Unknown division '{division_id}'")
+    if batch is not None and not any(b.id == batch for b in div.batches):
+        raise HTTPException(
+            status_code=400,
+            detail=f"Unknown batch '{batch}' for division '{division_id}'",
+        )
+    out: list[Assignment] = []
+    for a in assignments:
+        if a.source == "elective":
+            out.append(a)
+            continue
+        if a.division_id != division_id:
+            continue
+        if batch is not None and a.batch is not None and a.batch != batch:
+            continue
+        out.append(a)
+    return out
+
+
+@router.get("/student/timetable", response_model=StudentTimetable)
+def student_timetable(
+    division_id: str | None = Query(default=None),
+    batch: str | None = Query(default=None),
+) -> StudentTimetable:
+    """Published timetable only; drafts are never exposed here."""
+    tt = storage.get_published_schedule()
+    if tt is None:
+        raise HTTPException(status_code=404, detail="No timetable has been published yet")
+    ds = _dataset_for(tt)
+    assignments = _student_assignments(ds, tt.assignments, division_id, batch)
+    return StudentTimetable(
+        id=tt.id,
+        name=tt.name,
+        profile=tt.profile,
+        created_at=tt.created_at,
+        version=tt.version,
+        grid=ds.grid,
+        divisions=[
+            StudentDivision(id=d.id, name=d.name, year=d.year, batches=d.batches)
+            for d in ds.divisions
+        ],
+        assignments=assignments,
+        division_id=division_id,
+        batch=batch,
+    )
 
 
 @router.get("/schedules/{schedule_id}", response_model=Timetable)
