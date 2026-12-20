@@ -1,4 +1,6 @@
+import { useEffect, useState } from 'react';
 import { Link, NavLink, Route, Routes } from 'react-router-dom';
+import { AUTH_REQUIRED_EVENT, getApiToken, setApiToken } from './api';
 import DashboardPage from './pages/DashboardPage';
 import DataPage from './pages/DataPage';
 import GeneratePage from './pages/GeneratePage';
@@ -18,6 +20,38 @@ function NotFound() {
 }
 
 export default function App() {
+  const [token, setToken] = useState(() => getApiToken() ?? '');
+  const [tokenDraft, setTokenDraft] = useState('');
+  const [tokenOpen, setTokenOpen] = useState(false);
+
+  useEffect(() => {
+    const onAuthRequired = () => {
+      setTokenDraft(token);
+      setTokenOpen(true);
+    };
+    window.addEventListener(AUTH_REQUIRED_EVENT, onAuthRequired);
+    return () => window.removeEventListener(AUTH_REQUIRED_EVENT, onAuthRequired);
+  }, [token]);
+
+  function openTokenDialog() {
+    setTokenDraft(token);
+    setTokenOpen(true);
+  }
+
+  function saveToken() {
+    const next = tokenDraft.trim();
+    setApiToken(next || null);
+    setToken(next);
+    setTokenOpen(false);
+  }
+
+  function clearToken() {
+    setApiToken(null);
+    setToken('');
+    setTokenDraft('');
+    setTokenOpen(false);
+  }
+
   return (
     <div className="app-shell">
       <nav className="nav">
@@ -38,9 +72,70 @@ export default function App() {
             <NavLink to="/schedules">Schedules</NavLink>
             <NavLink to="/data">Dataset</NavLink>
             <NavLink to="/student">Student</NavLink>
+            <button
+              type="button"
+              className={`token-btn ${token ? 'token-set' : ''}`}
+              onClick={openTokenDialog}
+              title={
+                token
+                  ? 'API token is set for this browser tab'
+                  : 'Set X-API-Key if the server requires an API token'
+              }
+            >
+              {token ? 'API token ✓' : 'API token'}
+            </button>
           </div>
         </div>
       </nav>
+
+      {tokenOpen && (
+        <div
+          className="modal-backdrop"
+          onMouseDown={(e) => {
+            if (e.target === e.currentTarget) setTokenOpen(false);
+          }}
+        >
+          <div
+            className="modal"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="api-token-title"
+          >
+            <h3 id="api-token-title">API token</h3>
+            <p className="muted" style={{ fontSize: '0.86rem' }}>
+              If the server runs with <code>KRAMAGRID_API_TOKEN</code>, enter it here. It stays
+              in this browser tab and is sent as the <code>X-API-Key</code> header.
+            </p>
+            <input
+              type="password"
+              autoFocus
+              value={tokenDraft}
+              onChange={(e) => setTokenDraft(e.target.value)}
+              placeholder="Enter API token"
+              aria-label="API token"
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') saveToken();
+                if (e.key === 'Escape') setTokenOpen(false);
+              }}
+            />
+            <div className="row mt-16">
+              <button type="button" className="btn btn-primary btn-sm" onClick={saveToken}>
+                Save token
+              </button>
+              <button type="button" className="btn btn-sm" onClick={clearToken}>
+                Clear
+              </button>
+              <button
+                type="button"
+                className="btn btn-ghost btn-sm"
+                onClick={() => setTokenOpen(false)}
+              >
+                Cancel
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       <main className="container main">
         <Routes>

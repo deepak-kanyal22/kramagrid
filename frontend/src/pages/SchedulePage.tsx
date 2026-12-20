@@ -3,7 +3,7 @@ import { Link, useNavigate, useParams } from 'react-router-dom';
 import {
   ApiError,
   deleteSchedule,
-  exportUrl,
+  downloadExport,
   getSchedule,
   listVersions,
   moveAssignment,
@@ -49,6 +49,7 @@ export default function SchedulePage() {
 
   const [busy, setBusy] = useState(false);
   const [verifyBusy, setVerifyBusy] = useState(false);
+  const [exportBusy, setExportBusy] = useState<'xlsx' | 'csv' | null>(null);
   const [suggest, setSuggest] = useState<{
     selected: Assignment;
     slots: Set<string>;
@@ -342,6 +343,18 @@ export default function SchedulePage() {
     }
   }
 
+  async function handleExport(kind: 'xlsx' | 'csv') {
+    if (!id) return;
+    setExportBusy(kind);
+    try {
+      await downloadExport(id, kind);
+    } catch (e) {
+      setMessage(e instanceof Error ? e.message : 'Export failed');
+    } finally {
+      setExportBusy(null);
+    }
+  }
+
   async function handleDelete() {
     if (!id) return;
     if (!window.confirm('Delete this schedule permanently?')) return;
@@ -394,12 +407,20 @@ export default function SchedulePage() {
           <button className="btn btn-sm" onClick={() => window.print()}>
             Print / PDF
           </button>
-          <a className="btn btn-sm" href={exportUrl(schedule.id, 'xlsx')}>
-            Export Excel
-          </a>
-          <a className="btn btn-sm" href={exportUrl(schedule.id, 'csv')}>
-            CSV
-          </a>
+          <button
+            className="btn btn-sm"
+            onClick={() => handleExport('xlsx')}
+            disabled={exportBusy !== null}
+          >
+            {exportBusy === 'xlsx' ? 'Exporting…' : 'Export Excel'}
+          </button>
+          <button
+            className="btn btn-sm"
+            onClick={() => handleExport('csv')}
+            disabled={exportBusy !== null}
+          >
+            {exportBusy === 'csv' ? 'Exporting…' : 'CSV'}
+          </button>
           <button className="btn btn-danger btn-sm" onClick={handleDelete}>
             Delete
           </button>

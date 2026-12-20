@@ -14,6 +14,32 @@ import type {
 } from './types';
 
 const BASE = '/api';
+const TOKEN_KEY = 'kramagrid_api_token';
+export const AUTH_REQUIRED_EVENT = 'kramagrid:auth-required';
+
+export function getApiToken(): string | null {
+  try {
+    return window.sessionStorage.getItem(TOKEN_KEY);
+  } catch {
+    return null;
+  }
+}
+
+export function setApiToken(token: string | null): void {
+  try {
+    if (token) window.sessionStorage.setItem(TOKEN_KEY, token);
+    else window.sessionStorage.removeItem(TOKEN_KEY);
+  } catch {
+    /* storage unavailable: token will not persist across requests */
+  }
+}
+
+function authHeaders(extra: Record<string, string> = {}): Record<string, string> {
+  const headers: Record<string, string> = { ...extra };
+  const token = getApiToken();
+  if (token) headers['X-API-Key'] = token;
+  return headers;
+}
 
 export class ApiError extends Error {
   status: number;
@@ -26,24 +52,28 @@ export class ApiError extends Error {
   }
 }
 
-async function request<T>(path: string, init?: RequestInit): Promise<T> {
-  const headers: Record<string, string> = {};
-  if (init?.body) headers['Content-Type'] = 'application/json';
-  const res = await fetch(`${BASE}${path}`, { ...init, headers });
-  if (!res.ok) {
-    let detail: unknown = res.statusText;
-    try {
-      const data = await res.json();
-      detail = data.detail ?? data;
-    } catch {
-      /* keep statusText */
-    }
-    const message =
-      typeof detail === 'string'
-        ? detail
-        : (detail as { message?: string })?.message ?? JSON.stringify(detail);
-    throw new ApiError(res.status, message, detail);
+async function toApiError(res: Response): Promise<ApiError> {
+  let detail: unknown = res.statusText;
+  try {
+    const data = await res.json();
+    detail = data.detail ?? data;
+  } catch {
+    /* keep statusText */
   }
+  const message =
+    typeof detail === 'string'
+      ? detail
+      : (detail as { message?: string })?.message ?? JSON.stringify(detail);
+  if (res.status === 401 && typeof window !== 'undefined') {
+    window.dispatchEvent(new Event(AUTH_REQUIRED_EVENT));
+  }
+  return new ApiError(res.status, message, detail);
+}
+
+async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  const headers = authHeaders(init?.body ? { 'Content-Type': 'application/json' } : {});
+  const res = await fetch(`${BASE}${path}`, { ...init, headers });
+  if (!res.ok) throw await toApiError(res);
   return (await res.json()) as T;
 }
 
@@ -127,5 +157,22 @@ export const suggestSubstitutes = (
   return request<SubstituteResponse>(`/schedules/${scheduleId}/substitutes?${qs.toString()}`);
 };
 
-export const exportUrl = (scheduleId: string, kind: 'xlsx' | 'csv') =>
-  `${BASE}/schedules/${scheduleId}/export.${kind}`;
+export async function fetchExport(scheduleId: string, kind: 'xlsx' | 'csv'): Promise<Blob> {
+  const res = await fetch(`${BASE}/schedules/${scheduleId}/export.${kind}`, {
+    headers: authHeaders(),
+  });
+  if (!res.ok) throw await toApiError(res);
+  return res.blob();
+}
+
+export async function downloadExport(scheduleId: string, kind: 'xlsx' | 'csv'): Promise<void> {
+  const blob = await fetchExport(scheduleId, kind);
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = `kramagrid-${scheduleId}.${kind}`;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  URL.revokeObjectURL(url);
+}
