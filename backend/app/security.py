@@ -2,18 +2,25 @@
 
 from __future__ import annotations
 
+import base64
+import binascii
+import math
 import secrets
 import threading
+import time
 from contextlib import contextmanager
 
-from fastapi import Header, HTTPException
+from fastapi import Header, HTTPException, Request
 from starlette.datastructures import Headers, MutableHeaders
 from starlette.responses import JSONResponse
 
 from .config import (
     api_token,
+    basic_auth_credentials,
     hsts_enabled,
     max_body_bytes,
+    rate_limit_generate_per_minute,
+    rate_limit_move_per_minute,
     solver_concurrency,
 )
 
@@ -58,6 +65,111 @@ def require_admin_token(x_api_key: str | None = Header(default=None, alias="X-AP
             detail="Invalid or missing API token",
             headers={"WWW-Authenticate": "ApiKey"},
         )
+
+
+# ---------------------------------------------------------------------------
+# App-level HTTP Basic Auth (optional, enabled by env config)
+# ---------------------------------------------------------------------------
+
+
+def _valid_basic_auth(header: str | None, user: str, password: str) -> bool:
+    if not header:
+        return False
+    scheme, _, encoded = header.partition(" ")
+    if scheme.lower() != "basic" or not encoded:
+        return False
+    try:
+        decoded = base64.b64decode(encoded.strip(), validate=True).decode("utf-8")
+    except (binascii.Error, UnicodeDecodeError, ValueError):
+        return False
+    supplied_user, sep, supplied_password = decoded.partition(":")
+    if not sep:
+        return False
+    return secrets.compare_digest(supplied_user, user) and secrets.compare_digest(
+        supplied_password, password
+    )
+
+
+class BasicAuthMiddleware:
+    """Gate the whole app behind HTTP Basic Auth when configured.
+
+    The health endpoint stays public so platform liveness checks work.
+    """
+
+    PUBLIC_PATHS = {"/api/health"}
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+        creds = basic_auth_credentials()
+        path = scope.get("path", "")
+        if creds is None or path in self.PUBLIC_PATHS or scope.get("method") == "OPTIONS":
+            await self.app(scope, receive, send)
+            return
+        headers = Headers(scope=scope)
+        if _valid_basic_auth(headers.get("authorization"), creds[0], creds[1]):
+            await self.app(scope, receive, send)
+            return
+        response = JSONResponse(
+            {"detail": "Authentication required"},
+            status_code=401,
+            headers={"WWW-Authenticate": 'Basic realm="KramaGrid", charset="UTF-8"'},
+        )
+        await response(scope, receive, send)
+
+
+# ---------------------------------------------------------------------------
+# In-memory per-client rate limiting for expensive routes
+# ---------------------------------------------------------------------------
+
+_RATE_WINDOW_SECONDS = 60.0
+_rate_lock = threading.Lock()
+_rate_hits: dict[tuple[str, str], list[float]] = {}
+
+
+def reset_rate_limits() -> None:
+    """Clear in-memory rate-limit state (used by tests and manual resets)."""
+    with _rate_lock:
+        _rate_hits.clear()
+
+
+def _client_key(request: Request) -> str:
+    return request.client.host if request.client else "unknown"
+
+
+def _enforce_rate_limit(request: Request, bucket: str, limit: int) -> None:
+    key = (_client_key(request), bucket)
+    now = time.monotonic()
+    cutoff = now - _RATE_WINDOW_SECONDS
+    with _rate_lock:
+        hits = [t for t in _rate_hits.get(key, []) if t > cutoff]
+        if len(hits) >= limit:
+            retry_after = max(1, int(math.ceil(_RATE_WINDOW_SECONDS - (now - hits[0]))))
+            _rate_hits[key] = hits
+            raise HTTPException(
+                status_code=429,
+                detail="Rate limit exceeded; retry shortly",
+                headers={"Retry-After": str(retry_after)},
+            )
+        hits.append(now)
+        _rate_hits[key] = hits
+        # Opportunistically prune stale keys so the dict does not grow unbounded.
+        if len(_rate_hits) > 1024:
+            for stale_key, stamps in list(_rate_hits.items()):
+                if not stamps or stamps[-1] <= cutoff:
+                    _rate_hits.pop(stale_key, None)
+
+
+def rate_limit_generate(request: Request) -> None:
+    _enforce_rate_limit(request, "generate", rate_limit_generate_per_minute())
+
+
+def rate_limit_move(request: Request) -> None:
+    _enforce_rate_limit(request, "move", rate_limit_move_per_minute())
 
 
 class SecurityHeadersMiddleware:

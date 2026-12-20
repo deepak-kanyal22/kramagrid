@@ -10,7 +10,13 @@ from pydantic import BaseModel, Field, field_validator
 
 from . import storage
 from .config import default_seed, default_time_limit
-from .security import require_admin_token, solver_slot, SolverBusyError
+from .security import (
+    rate_limit_generate,
+    rate_limit_move,
+    require_admin_token,
+    solver_slot,
+    SolverBusyError,
+)
 from .dataset import load_active, reset_active, save_active
 from .export import build_csv, build_xlsx
 from .models import (
@@ -203,7 +209,11 @@ def validate_dataset(dataset: CollegeDataset | None = None) -> FeasibilityReport
 # ---------------------------------------------------------------------------
 
 
-@router.post("/generate", response_model=GenerateResponse, dependencies=[Depends(require_admin_token)])
+@router.post(
+    "/generate",
+    response_model=GenerateResponse,
+    dependencies=[Depends(require_admin_token), Depends(rate_limit_generate)],
+)
 def generate(req: GenerateRequest) -> GenerateResponse:
     ds = load_active()
     report = check_feasibility(ds)
@@ -438,7 +448,11 @@ def schedule_view(
 # ---------------------------------------------------------------------------
 
 
-@router.post("/schedules/{schedule_id}/move", response_model=MoveResponse, dependencies=[Depends(require_admin_token)])
+@router.post(
+    "/schedules/{schedule_id}/move",
+    response_model=MoveResponse,
+    dependencies=[Depends(require_admin_token), Depends(rate_limit_move)],
+)
 def move_assignment(schedule_id: str, req: MoveRequest) -> MoveResponse:
     tt = _get_or_404(schedule_id)
     ds = _dataset_for(tt)

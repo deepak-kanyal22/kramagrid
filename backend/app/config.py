@@ -57,6 +57,36 @@ def api_token() -> str | None:
     return value or None
 
 
+def basic_auth_credentials() -> tuple[str, str] | None:
+    """Optional app-level HTTP Basic Auth credentials.
+
+    Enabled only when both username and password env vars are non-empty.
+    """
+    user = os.environ.get("KRAMAGRID_BASIC_AUTH_USER", "").strip()
+    password = os.environ.get("KRAMAGRID_BASIC_AUTH_PASSWORD", "")
+    if not user or not password:
+        return None
+    return user, password
+
+
+def _positive_int_env(name: str, default: int) -> int:
+    try:
+        value = int(os.environ.get(name, str(default)))
+    except ValueError:
+        value = default
+    return max(1, value)
+
+
+def rate_limit_generate_per_minute() -> int:
+    """Maximum POST /api/generate requests per client per minute."""
+    return _positive_int_env("KRAMAGRID_RATE_LIMIT_GENERATE", 6)
+
+
+def rate_limit_move_per_minute() -> int:
+    """Maximum POST /api/schedules/{id}/move requests per client per minute."""
+    return _positive_int_env("KRAMAGRID_RATE_LIMIT_MOVE", 30)
+
+
 def max_body_bytes() -> int:
     """Maximum accepted HTTP request body size in bytes."""
     try:

@@ -9,6 +9,7 @@ from . import __version__
 from .api import router as api_router
 from .config import cors_origins, docs_disabled
 from .security import (
+    BasicAuthMiddleware,
     BodySizeLimitMiddleware,
     SecurityHeadersMiddleware,
 )
@@ -29,7 +30,8 @@ def create_app() -> FastAPI:
         openapi_url=None if docs_off else "/openapi.json",
     )
 
-    # Request path order (outer to inner): security headers -> CORS -> body limit.
+    # Request path order (outer to inner): security headers -> Basic Auth ->
+    # CORS -> body limit.
     app.add_middleware(BodySizeLimitMiddleware)
     origins = cors_origins()
     if origins:
@@ -40,6 +42,7 @@ def create_app() -> FastAPI:
             allow_methods=["GET", "POST", "PUT", "DELETE"],
             allow_headers=["Content-Type", "X-API-Key"],
         )
+    app.add_middleware(BasicAuthMiddleware)
     app.add_middleware(SecurityHeadersMiddleware)
 
     @app.get("/api/health")

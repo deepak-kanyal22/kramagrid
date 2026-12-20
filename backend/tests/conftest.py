@@ -3,7 +3,16 @@
 import pytest
 
 from app.dataset import load_seed
+from app.security import reset_rate_limits
 from app.solver import TimetableSolver
+
+
+@pytest.fixture(autouse=True)
+def reset_rate_limit_state():
+    """Keep in-memory rate limits isolated between tests."""
+    reset_rate_limits()
+    yield
+    reset_rate_limits()
 
 
 @pytest.fixture(scope="session")

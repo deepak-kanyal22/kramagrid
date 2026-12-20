@@ -1,5 +1,7 @@
 """Security regression tests for CORS, auth token, headers and limits."""
 
+import base64
+
 import pytest
 from fastapi.testclient import TestClient
 
@@ -13,6 +15,10 @@ from app.security import SolverBusyError, solver_slot
 def isolated_db(tmp_path, monkeypatch):
     monkeypatch.setenv("KRAMAGRID_DB", str(tmp_path / "security.db"))
     monkeypatch.delenv("KRAMAGRID_API_TOKEN", raising=False)
+    monkeypatch.delenv("KRAMAGRID_BASIC_AUTH_USER", raising=False)
+    monkeypatch.delenv("KRAMAGRID_BASIC_AUTH_PASSWORD", raising=False)
+    monkeypatch.delenv("KRAMAGRID_RATE_LIMIT_GENERATE", raising=False)
+    monkeypatch.delenv("KRAMAGRID_RATE_LIMIT_MOVE", raising=False)
     monkeypatch.delenv("KRAMAGRID_CORS_ORIGINS", raising=False)
     monkeypatch.delenv("KRAMAGRID_MAX_BODY_BYTES", raising=False)
     monkeypatch.delenv("KRAMAGRID_ENABLE_HSTS", raising=False)
@@ -182,3 +188,66 @@ def test_solver_concurrency_limit(isolated_db, monkeypatch):
     # Slot released after the outer context exits.
     with solver_slot():
         pass
+
+
+def _basic(user: str, password: str) -> dict[str, str]:
+    token = base64.b64encode(f"{user}:{password}".encode()).decode()
+    return {"Authorization": f"Basic {token}"}
+
+
+def test_basic_auth_gate_is_optional_and_protects_app(isolated_db, monkeypatch):
+    client = TestClient(create_app())
+    # Disabled by default.
+    assert client.get("/api/meta").status_code == 200
+
+    monkeypatch.setenv("KRAMAGRID_BASIC_AUTH_USER", "admin")
+    monkeypatch.setenv("KRAMAGRID_BASIC_AUTH_PASSWORD", "s3cret")
+    gated = TestClient(create_app())
+
+    # Health stays public for platform liveness checks.
+    health = gated.get("/api/health")
+    assert health.status_code == 200
+
+    unauth = gated.get("/api/meta")
+    assert unauth.status_code == 401
+    assert unauth.headers["www-authenticate"].startswith("Basic ")
+    assert "x-content-type-options" in unauth.headers
+
+    assert gated.get("/api/meta", headers=_basic("admin", "wrong")).status_code == 401
+    assert gated.get("/api/meta", headers={"Authorization": "Bearer nope"}).status_code == 401
+    assert gated.get("/api/meta", headers={"Authorization": "Basic !!!"}).status_code == 401
+    ok = gated.get("/api/meta", headers=_basic("admin", "s3cret"))
+    assert ok.status_code == 200
+
+
+def test_generate_rate_limit_returns_429_with_retry_after(isolated_db, monkeypatch):
+    monkeypatch.setenv("KRAMAGRID_RATE_LIMIT_GENERATE", "1")
+    client = TestClient(create_app())
+    first = client.post(
+        "/api/generate",
+        json={"profiles": ["does-not-exist"], "time_limit": 0.5},
+    )
+    assert first.status_code == 400
+    second = client.post(
+        "/api/generate",
+        json={"profiles": ["does-not-exist"], "time_limit": 0.5},
+    )
+    assert second.status_code == 429
+    assert int(second.headers["retry-after"]) >= 1
+    assert "Rate limit exceeded" in second.json()["detail"]
+
+
+def test_move_rate_limit_returns_429_with_retry_after(isolated_db, monkeypatch):
+    monkeypatch.setenv("KRAMAGRID_RATE_LIMIT_MOVE", "1")
+    client = TestClient(create_app())
+    payload = {
+        "assignment_id": "CSE-3A-DM-LEC#s0",
+        "day": "Mon",
+        "period": 1,
+        "room_id": "C-101",
+    }
+    first = client.post("/api/schedules/missing/move", json=payload)
+    assert first.status_code == 404
+    second = client.post("/api/schedules/missing/move", json=payload)
+    assert second.status_code == 429
+    assert int(second.headers["retry-after"]) >= 1
