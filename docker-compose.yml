@@ -1,13 +1,40 @@
 services:
   kramagrid:
     build: .
+    restart: unless-stopped
+    init: true
     ports:
       - "127.0.0.1:8000:8000"
     environment:
-      KRAMAGRID_TIME_LIMIT: "2.0"
       KRAMAGRID_DB: /app/backend/data/schedules.db
+      KRAMAGRID_TIME_LIMIT: "${KRAMAGRID_TIME_LIMIT:-2.0}"
+      KRAMAGRID_SEED: "${KRAMAGRID_SEED:-42}"
+      KRAMAGRID_CORS_ORIGINS: "${KRAMAGRID_CORS_ORIGINS:-}"
+      KRAMAGRID_API_TOKEN: "${KRAMAGRID_API_TOKEN:-}"
+      KRAMAGRID_BASIC_AUTH_USER: "${KRAMAGRID_BASIC_AUTH_USER:-}"
+      KRAMAGRID_BASIC_AUTH_PASSWORD: "${KRAMAGRID_BASIC_AUTH_PASSWORD:-}"
+      KRAMAGRID_MAX_BODY_BYTES: "${KRAMAGRID_MAX_BODY_BYTES:-2000000}"
+      KRAMAGRID_SOLVER_CONCURRENCY: "${KRAMAGRID_SOLVER_CONCURRENCY:-1}"
+      KRAMAGRID_RATE_LIMIT_GENERATE: "${KRAMAGRID_RATE_LIMIT_GENERATE:-6}"
+      KRAMAGRID_RATE_LIMIT_MOVE: "${KRAMAGRID_RATE_LIMIT_MOVE:-30}"
+      KRAMAGRID_ENABLE_HSTS: "${KRAMAGRID_ENABLE_HSTS:-false}"
+      KRAMAGRID_DISABLE_DOCS: "${KRAMAGRID_DISABLE_DOCS:-false}"
+      FORWARDED_ALLOW_IPS: "${FORWARDED_ALLOW_IPS:-127.0.0.1}"
     volumes:
       - kramagrid-data:/app/backend/data
+    read_only: true
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/health', timeout=3)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
 
 volumes:
   kramagrid-data:

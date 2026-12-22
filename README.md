@@ -225,6 +225,30 @@ cd frontend && npm run build   # outputs frontend/dist
 The backend automatically mounts `frontend/dist` (with SPA fallback) when it exists, so one
 process serves both the API and the web app.
 
+### Production container
+
+```bash
+cp .env.example .env          # set credentials / deployment options
+docker compose up --build -d
+docker compose ps
+curl http://127.0.0.1:8000/api/health
+```
+
+The image is multi-stage (Node builds the frontend; Python slim serves API + static UI) and runs
+as the non-root `appuser` with a read-only root filesystem, only `/tmp` writable as tmpfs, all
+Linux capabilities dropped, `no-new-privileges`, a container healthcheck and
+`restart: unless-stopped`. Compose publishes the port on `127.0.0.1` only; put TLS/reverse-proxy
+termination in front of it. If that proxy sets `X-Forwarded-For`, set `FORWARDED_ALLOW_IPS` to the
+proxy's IP/CIDR so client IPs are trusted correctly.
+
+A named volume (`kramagrid-data`) persists `/app/backend/data` — `schedules.db` and any saved
+active `dataset.json`. Set secrets in `.env` (ignored by git and Docker builds), not in the image.
+For any shared deployment, enable at least one access gate in `.env`:
+`KRAMAGRID_BASIC_AUTH_USER` + `KRAMAGRID_BASIC_AUTH_PASSWORD` for the whole app (health stays
+public), and/or `KRAMAGRID_API_TOKEN` for mutating API routes via `X-API-Key`. Leave CORS empty
+unless a separate frontend origin is used, and consider `KRAMAGRID_ENABLE_HSTS=true` and
+`KRAMAGRID_DISABLE_DOCS=true` once served over HTTPS.
+
 ### Run the solver from the terminal
 
 ```bash
