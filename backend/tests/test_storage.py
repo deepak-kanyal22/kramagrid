@@ -66,6 +66,41 @@ def test_version_restore_restores_dataset_snapshot():
     assert v2.dataset.college == "Edited College"
 
 
+def test_database_uses_wal_schema_version_and_busy_timeout(tmp_path, monkeypatch):
+    path = tmp_path / "wal.db"
+    monkeypatch.setenv("KRAMAGRID_DB", str(path))
+    storage.save_schedule(make_tt())
+
+    conn = sqlite3.connect(path)
+    try:
+        assert conn.execute("PRAGMA journal_mode").fetchone()[0].lower() == "wal"
+        assert conn.execute("PRAGMA user_version").fetchone()[0] == storage.SCHEMA_VERSION
+    finally:
+        conn.close()
+
+    conn = storage._connect()
+    try:
+        assert conn.execute("PRAGMA busy_timeout").fetchone()[0] == 5000
+    finally:
+        conn.close()
+
+
+def test_save_schedules_rolls_back_on_failure(monkeypatch):
+    real_save = storage._save_schedule_row
+    calls = {"n": 0}
+
+    def flaky_save(conn, tt):
+        calls["n"] += 1
+        if calls["n"] == 2:
+            raise RuntimeError("simulated write failure")
+        real_save(conn, tt)
+
+    monkeypatch.setattr(storage, "_save_schedule_row", flaky_save)
+    with pytest.raises(RuntimeError, match="simulated write failure"):
+        storage.save_schedules([make_tt("a"), make_tt("b")])
+    assert storage.list_schedules() == []
+
+
 def test_legacy_database_is_migrated_with_dataset_column(tmp_path, monkeypatch):
     legacy = tmp_path / "legacy.db"
     conn = sqlite3.connect(legacy)

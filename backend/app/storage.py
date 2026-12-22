@@ -8,11 +8,18 @@ from __future__ import annotations
 
 import json
 import sqlite3
+import threading
+from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 
 from .config import db_path as _db_path
 from .models import Timetable
+
+SCHEMA_VERSION = 2
+_BUSY_TIMEOUT_MS = 5000
+_initialized_paths: set[str] = set()
+_init_lock = threading.Lock()
 
 
 def _now() -> str:
@@ -27,11 +34,10 @@ def _ensure_columns(conn: sqlite3.Connection, table: str, columns: dict[str, str
             conn.execute(f"ALTER TABLE {table} ADD COLUMN {name} {ddl}")
 
 
-def _connect() -> sqlite3.Connection:
-    path = _db_path()
-    Path(path).parent.mkdir(parents=True, exist_ok=True)
-    conn = sqlite3.connect(path)
-    conn.row_factory = sqlite3.Row
+def _initialize(conn: sqlite3.Connection) -> None:
+    """Create or migrate the schema once per database path."""
+    conn.execute("PRAGMA journal_mode = WAL")
+    conn.execute("PRAGMA synchronous = NORMAL")
     conn.execute(
         """
         CREATE TABLE IF NOT EXISTS schedules (
@@ -69,7 +75,36 @@ def _connect() -> sqlite3.Connection:
     )
     _ensure_columns(conn, "schedules", {"dataset_json": "TEXT"})
     _ensure_columns(conn, "schedule_versions", {"dataset_json": "TEXT"})
+    conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
+
+
+def _connect() -> sqlite3.Connection:
+    db_file = Path(_db_path())
+    db_file.parent.mkdir(parents=True, exist_ok=True)
+    path = str(db_file.resolve())
+    if not db_file.exists():
+        with _init_lock:
+            _initialized_paths.discard(path)
+    conn = sqlite3.connect(path, timeout=_BUSY_TIMEOUT_MS / 1000.0)
+    conn.row_factory = sqlite3.Row
+    conn.execute(f"PRAGMA busy_timeout = {_BUSY_TIMEOUT_MS}")
+    if path not in _initialized_paths:
+        with _init_lock:
+            if path not in _initialized_paths:
+                _initialize(conn)
+                _initialized_paths.add(path)
     return conn
+
+
+@contextmanager
+def _db():
+    """Yield a connection wrapped in a transaction and always close it."""
+    conn = _connect()
+    try:
+        with conn:
+            yield conn
+    finally:
+        conn.close()
 
 
 def _row_to_timetable(row: sqlite3.Row) -> Timetable:
@@ -164,7 +199,7 @@ def _save_schedule_row(conn: sqlite3.Connection, tt: Timetable) -> None:
 
 def save_schedule(tt: Timetable) -> Timetable:
     """Insert or update a timetable (upsert by id), snapshotting the old version."""
-    with _connect() as conn:
+    with _db() as conn:
         _save_schedule_row(conn, tt)
     return tt
 
@@ -173,21 +208,21 @@ def save_schedules(timetables: list[Timetable]) -> list[Timetable]:
     """Save several timetables in one transaction: all succeed or none do."""
     if not timetables:
         return []
-    with _connect() as conn:
+    with _db() as conn:
         for tt in timetables:
             _save_schedule_row(conn, tt)
     return timetables
 
 
 def get_schedule(schedule_id: str) -> Timetable | None:
-    with _connect() as conn:
+    with _db() as conn:
         row = conn.execute("SELECT * FROM schedules WHERE id = ?", (schedule_id,)).fetchone()
     return _row_to_timetable(row) if row else None
 
 
 def get_published_schedule() -> Timetable | None:
     """Return the currently published timetable, if any."""
-    with _connect() as conn:
+    with _db() as conn:
         row = conn.execute(
             "SELECT * FROM schedules WHERE status = 'published' "
             "ORDER BY created_at DESC LIMIT 1"
@@ -196,7 +231,7 @@ def get_published_schedule() -> Timetable | None:
 
 
 def list_schedules() -> list[dict]:
-    with _connect() as conn:
+    with _db() as conn:
         rows = conn.execute(
             "SELECT id, name, profile, created_at, status, version, score, metrics_json "
             "FROM schedules ORDER BY created_at DESC"
@@ -220,7 +255,7 @@ def list_schedules() -> list[dict]:
 
 
 def delete_schedule(schedule_id: str) -> bool:
-    with _connect() as conn:
+    with _db() as conn:
         conn.execute("DELETE FROM schedule_versions WHERE schedule_id = ?", (schedule_id,))
         cur = conn.execute("DELETE FROM schedules WHERE id = ?", (schedule_id,))
         return cur.rowcount > 0
@@ -228,7 +263,7 @@ def delete_schedule(schedule_id: str) -> bool:
 
 def publish_schedule(schedule_id: str) -> Timetable | None:
     """Mark one timetable as published; any other published one returns to draft."""
-    with _connect() as conn:
+    with _db() as conn:
         conn.execute(
             "UPDATE schedules SET status = 'draft' WHERE status = 'published' AND id != ?",
             (schedule_id,),
@@ -242,7 +277,7 @@ def publish_schedule(schedule_id: str) -> Timetable | None:
 
 
 def clear_all() -> None:
-    with _connect() as conn:
+    with _db() as conn:
         conn.execute("DELETE FROM schedules")
         conn.execute("DELETE FROM schedule_versions")
 
@@ -254,7 +289,7 @@ def clear_all() -> None:
 
 def list_versions(schedule_id: str) -> list[dict]:
     """Snapshots of a schedule, newest first (does not include the live row)."""
-    with _connect() as conn:
+    with _db() as conn:
         rows = conn.execute(
             "SELECT schedule_id, version, name, profile, created_at, status, score, saved_at "
             "FROM schedule_versions WHERE schedule_id = ? ORDER BY version DESC",
@@ -276,7 +311,7 @@ def list_versions(schedule_id: str) -> list[dict]:
 
 
 def get_version(schedule_id: str, version: int) -> Timetable | None:
-    with _connect() as conn:
+    with _db() as conn:
         row = conn.execute(
             "SELECT * FROM schedule_versions WHERE schedule_id = ? AND version = ?",
             (schedule_id, version),
@@ -286,7 +321,7 @@ def get_version(schedule_id: str, version: int) -> Timetable | None:
 
 def restore_version(schedule_id: str, version: int) -> Timetable | None:
     """Roll a schedule back to an earlier snapshot as a new draft version."""
-    with _connect() as conn:
+    with _db() as conn:
         old = conn.execute(
             "SELECT * FROM schedule_versions WHERE schedule_id = ? AND version = ?",
             (schedule_id, version),
