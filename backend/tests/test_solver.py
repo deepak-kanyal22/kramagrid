@@ -115,3 +115,16 @@ def test_pins_lock_a_placement(ds):
     placed = next(a for a in pinned.assignments if a.id == block_id)
     assert (placed.day, placed.period, placed.room_id) == (pin_day, start, room)
     assert verify_timetable(ds, pinned.assignments) == []
+
+
+def test_solver_rejects_invalid_pins(ds):
+    solver = TimetableSolver(ds, profile="balanced", time_limit=0.5)
+    with pytest.raises(SolverError, match="Unknown assignment id"):
+        solver.solve(pins={"NOPE#s0": ("Mon", 1, "C-101")})
+    with pytest.raises(SolverError, match="Cannot pin fixed class"):
+        solver.solve(pins={"FX-1": ("Mon", 1, "C-101")})
+    # Period 0 used to wrap onto the previous day when computing the slot.
+    with pytest.raises(SolverError, match="must be between 1 and 8"):
+        solver.solve(pins={"CSE-3A-DBMS-LEC#s0": ("Tue", 0, "C-101")})
+    with pytest.raises(SolverError, match="unknown room"):
+        solver.solve(pins={"CSE-3A-DBMS-LEC#s0": ("Mon", 1, "NOPE-ROOM")})

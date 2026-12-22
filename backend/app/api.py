@@ -39,7 +39,7 @@ from .solver import (
     SolverError,
     TimetableSolver,
 )
-from .validation import check_feasibility
+from .validation import check_feasibility, validate_dataset as validate_dataset_structure
 from .verifier import verify_timetable
 
 router = APIRouter(prefix="/api")
@@ -188,6 +188,20 @@ def get_dataset() -> CollegeDataset:
 @router.put("/dataset", dependencies=[Depends(require_admin_token)])
 def put_dataset(dataset: CollegeDataset) -> dict:
     report = check_feasibility(dataset)
+    structural = [
+        issue
+        for issue in validate_dataset_structure(dataset)
+        if issue.severity == "error"
+    ]
+    if structural:
+        raise HTTPException(
+            status_code=422,
+            detail={
+                "message": "Dataset has structural validation errors and was not saved",
+                "errors": [issue.model_dump() for issue in structural],
+                "feasibility": report.model_dump(),
+            },
+        )
     save_active(dataset)
     return {"saved": True, "feasibility": report.model_dump()}
 
@@ -215,15 +229,20 @@ def validate_dataset(dataset: CollegeDataset | None = None) -> FeasibilityReport
     dependencies=[Depends(require_admin_token), Depends(rate_limit_generate)],
 )
 def generate(req: GenerateRequest) -> GenerateResponse:
+    profiles = req.profiles if req.profiles is not None else list(PROFILE_ORDER)
+    if not profiles:
+        raise HTTPException(
+            status_code=400,
+            detail="profiles must contain at least one profile id",
+        )
+    unknown = [p for p in profiles if p not in PROFILES]
+    if unknown:
+        raise HTTPException(status_code=400, detail=f"Unknown profile(s): {unknown}")
+
     ds = load_active()
     report = check_feasibility(ds)
     if not report.feasible:
         raise HTTPException(status_code=422, detail={"message": "Dataset is not feasible", "feasibility": report.model_dump()})
-
-    profiles = req.profiles or list(PROFILE_ORDER)
-    unknown = [p for p in profiles if p not in PROFILES]
-    if unknown:
-        raise HTTPException(status_code=400, detail=f"Unknown profile(s): {unknown}")
 
     variants: list[Timetable] = []
     try:

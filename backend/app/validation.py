@@ -80,6 +80,83 @@ def room_matches(
     return _ok
 
 
+def validate_pins(
+    ds: CollegeDataset,
+    pins: dict[str, tuple[str, int, str]] | None,
+) -> list[str]:
+    """Return human-readable problems with a set of generation pins.
+
+    Pins are checked against the dataset before the solver tries to honour
+    them, so unknown ids, fixed classes, out-of-range periods and conflicting
+    basket-option pins are rejected instead of being silently ignored or
+    wrapping into a neighbouring day.
+    """
+    if not pins:
+        return []
+
+    problems: list[str] = []
+    days = set(ds.grid.days)
+    periods = ds.grid.periods_per_day
+    room_ids = {r.id for r in ds.rooms}
+    fixed_ids = {fx.id for fx in ds.fixed_classes}
+
+    core_sessions: dict[str, str] = {}
+    for course in ds.courses:
+        for s in range(course.sessions_per_week):
+            core_sessions[f"{course.id}#s{s}"] = course.id
+
+    basket_sessions: dict[str, str] = {}
+    for basket in ds.baskets:
+        for s in range(basket.sessions_per_week):
+            for opt in basket.options:
+                basket_sessions[f"{basket.id}#s{s}:{opt.id}"] = f"{basket.id}#s{s}"
+
+    core_days: dict[tuple[str, str], str] = {}
+    basket_times: dict[str, tuple[str, int, str]] = {}
+
+    for aid, (day, period, room_id) in pins.items():
+        if aid in fixed_ids and aid not in core_sessions and aid not in basket_sessions:
+            problems.append(
+                f"Cannot pin fixed class '{aid}'; fixed classes are defined by the dataset."
+            )
+            continue
+        if aid not in core_sessions and aid not in basket_sessions:
+            problems.append(f"Unknown assignment id '{aid}' in pins.")
+            continue
+        if day not in days:
+            problems.append(f"Pin for '{aid}' uses unknown day '{day}'.")
+        if not (1 <= period <= periods):
+            problems.append(
+                f"Pin for '{aid}' uses period {period}; it must be between 1 and {periods}."
+            )
+        if room_id not in room_ids:
+            problems.append(f"Pin for '{aid}' uses unknown room '{room_id}'.")
+
+        if aid in core_sessions and day in days:
+            course_id = core_sessions[aid]
+            key = (course_id, day)
+            if key in core_days:
+                problems.append(
+                    f"Pins '{core_days[key]}' and '{aid}' place course {course_id} twice on {day}."
+                )
+            else:
+                core_days[key] = aid
+
+        if aid in basket_sessions and day in days and 1 <= period <= periods:
+            session_key = basket_sessions[aid]
+            previous = basket_times.get(session_key)
+            if previous is not None and (previous[0], previous[1]) != (day, period):
+                problems.append(
+                    f"Pinned options of basket session '{session_key}' disagree on time: "
+                    f"'{previous[2]}' is on {previous[0]} period {previous[1]} but "
+                    f"'{aid}' is on {day} period {period}."
+                )
+            else:
+                basket_times.setdefault(session_key, (day, period, aid))
+
+    return problems
+
+
 # ---------------------------------------------------------------------------
 # Structural validation
 # ---------------------------------------------------------------------------
@@ -193,6 +270,37 @@ def validate_dataset(ds: CollegeDataset) -> list[Issue]:
                 course.id,
             )
 
+    # -- assignment id collisions ----------------------------------------
+    # Assignment ids are derived from course, basket and fixed-class ids, so
+    # two definitions can collide even when each collection is unique on its
+    # own (for example a fixed class named like a generated session id).
+    assignment_owners: dict[str, str] = {}
+
+    def register_assignment(aid: str, owner: str) -> None:
+        previous = assignment_owners.get(aid)
+        if previous is not None:
+            err(
+                "duplicate_assignment_id",
+                f"Assignment id '{aid}' is produced by both {previous} and {owner}. "
+                "Rename one of them.",
+                aid,
+            )
+        else:
+            assignment_owners[aid] = owner
+
+    for course in ds.courses:
+        for s in range(course.sessions_per_week):
+            register_assignment(f"{course.id}#s{s}", f"course {course.id}")
+    for basket in ds.baskets:
+        for s in range(basket.sessions_per_week):
+            for opt in basket.options:
+                register_assignment(
+                    f"{basket.id}#s{s}:{opt.id}",
+                    f"basket {basket.id} option {opt.id}",
+                )
+    for fx in ds.fixed_classes:
+        register_assignment(fx.id, f"fixed class '{fx.title}'")
+
     # -- baskets ----------------------------------------------------------
     for basket in ds.baskets:
         option_ids = [o.id for o in basket.options]
@@ -260,6 +368,13 @@ def validate_dataset(ds: CollegeDataset) -> list[Issue]:
             err(
                 "fixed_unknown_room",
                 f"Fixed class {fx.title} references unknown room '{fx.room_id}'.",
+                fx.id,
+            )
+        if not (fx.division_id or fx.faculty_id or fx.room_id):
+            warn(
+                "fixed_no_resource",
+                f"Fixed class '{fx.title}' is not attached to a division, faculty member "
+                "or room, so it blocks no timetable resources.",
                 fx.id,
             )
 
@@ -469,6 +584,11 @@ def check_feasibility(ds: CollegeDataset) -> FeasibilityReport:
             )
 
     # ---------- fixed class clashes -------------------------------------
+    periods_per_day = ds.grid.periods_per_day
+    day_index = {d: i for i, d in enumerate(ds.grid.days)}
+    rooms_by_id = {r.id: r for r in ds.rooms}
+    divisions_by_id = {d.id: d for d in ds.divisions}
+    fixed_faculty_day_load: dict[tuple[str, str], int] = defaultdict(int)
     fixed_occupancy: dict[tuple[str, int, str], str] = {}
     for fx in ds.fixed_classes:
         for day, period in slots_for(fx.day, fx.period, fx.duration):
@@ -501,6 +621,67 @@ def check_feasibility(ds: CollegeDataset) -> FeasibilityReport:
                     code="fixed_crosses_lunch",
                     entity=fx.id,
                     message=f"Fixed class '{fx.title}' spans across the lunch break.",
+                )
+            )
+
+        day_known = fx.day in day_index
+        period_known = 1 <= fx.period <= periods_per_day
+        if day_known and period_known and fx.faculty_id in fac_by_id:
+            fac = fac_by_id[fx.faculty_id]
+            unavailable = {(u.day, u.period) for u in fac.unavailable}
+            conflict = next(
+                (
+                    (day, period)
+                    for day, period in slots_for(fx.day, fx.period, fx.duration)
+                    if day in day_index
+                    and 1 <= period <= periods_per_day
+                    and (day, period) in unavailable
+                ),
+                None,
+            )
+            if conflict is not None:
+                errors.append(
+                    Issue(
+                        severity="error",
+                        code="fixed_faculty_unavailable",
+                        entity=fx.id,
+                        message=(
+                            f"Fixed class '{fx.title}' is on {conflict[0]} period "
+                            f"{conflict[1]} when {fac.name} is marked unavailable."
+                        ),
+                    )
+                )
+        if day_known and fx.faculty_id in fac_by_id:
+            fixed_faculty_day_load[(fx.faculty_id, fx.day)] += fx.duration
+
+        if fx.division_id in divisions_by_id and fx.room_id in rooms_by_id:
+            div = divisions_by_id[fx.division_id]
+            room = rooms_by_id[fx.room_id]
+            if room.capacity < div.size:
+                errors.append(
+                    Issue(
+                        severity="error",
+                        code="fixed_room_capacity",
+                        entity=fx.id,
+                        message=(
+                            f"Fixed class '{fx.title}' is in room {room.id} which seats "
+                            f"{room.capacity}, but {div.name} has {div.size} students."
+                        ),
+                    )
+                )
+
+    for (faculty_id, day), load in fixed_faculty_day_load.items():
+        fac = fac_by_id[faculty_id]
+        if load > fac.max_per_day:
+            errors.append(
+                Issue(
+                    severity="error",
+                    code="fixed_faculty_daily_cap",
+                    entity=faculty_id,
+                    message=(
+                        f"{fac.name} already has {load} periods of fixed classes on {day}, "
+                        f"above the daily limit of {fac.max_per_day}."
+                    ),
                 )
             )
 

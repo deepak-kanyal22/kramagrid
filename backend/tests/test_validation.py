@@ -3,8 +3,8 @@
 from copy import deepcopy
 
 from app.dataset import load_seed
-from app.models import Course, Division, FixedClass, Issue
-from app.validation import check_feasibility, validate_dataset
+from app.models import Course, Division, FixedClass, Issue, Room, UnavailableSlot
+from app.validation import check_feasibility, validate_dataset, validate_pins
 
 
 def codes(issues: list[Issue]) -> set[str]:
@@ -143,3 +143,143 @@ def test_division_overloaded_explained():
     assert over
     assert "CSE 3rd Semester" in over[0].message
     assert "periods/week" in over[0].message
+
+
+def test_assignment_id_collision_detected():
+    ds = load_seed()
+    ds.fixed_classes.append(
+        FixedClass(
+            id="CSE-3A-DM-LEC#s0",
+            title="Collides with a generated session",
+            division_id="CSE-3A",
+            day="Wed",
+            period=7,
+            duration=1,
+            room_id="C-101",
+        )
+    )
+    issues = validate_dataset(ds)
+    collisions = [i for i in issues if i.code == "duplicate_assignment_id"]
+    assert collisions
+    assert "CSE-3A-DM-LEC#s0" in collisions[0].message
+    assert "course CSE-3A-DM-LEC" in collisions[0].message
+
+
+def test_fixed_class_without_any_resource_warns():
+    ds = load_seed()
+    ds.fixed_classes.append(
+        FixedClass(
+            id="FX-LONELY",
+            title="Unattached Event",
+            day="Mon",
+            period=8,
+            duration=1,
+        )
+    )
+    issues = validate_dataset(ds)
+    warning = next(i for i in issues if i.code == "fixed_no_resource")
+    assert warning.severity == "warning"
+    assert "FX-LONELY" in warning.entity
+
+
+def test_fixed_faculty_unavailable_reported():
+    ds = load_seed()
+    f02 = next(f for f in ds.faculty if f.id == "F02")
+    f02.unavailable.append(UnavailableSlot(day="Mon", period=1))
+    report = check_feasibility(ds)
+    unavailable = [e for e in report.errors if e.code == "fixed_faculty_unavailable"]
+    assert unavailable
+    assert "FX-1" in unavailable[0].entity
+    assert "Meera Iyer" in unavailable[0].message
+
+
+def test_fixed_room_capacity_reported():
+    ds = load_seed()
+    ds.rooms.append(
+        Room(id="TINY-1", name="Tiny Room", kind="classroom", capacity=10, tags=[])
+    )
+    ds.fixed_classes.append(
+        FixedClass(
+            id="FX-TINY",
+            title="Large Seminar",
+            division_id="CSE-3A",
+            day="Wed",
+            period=7,
+            duration=1,
+            room_id="TINY-1",
+        )
+    )
+    report = check_feasibility(ds)
+    capacity = [e for e in report.errors if e.code == "fixed_room_capacity"]
+    assert capacity
+    assert "TINY-1" in capacity[0].message
+    assert "60 students" in capacity[0].message
+
+
+def test_fixed_faculty_daily_cap_reported():
+    ds = load_seed()
+    for i, period in enumerate((2, 3, 5, 6)):
+        ds.fixed_classes.append(
+            FixedClass(
+                id=f"FX-EXTRA-{i}",
+                title=f"Extra Session {i}",
+                faculty_id="F02",
+                day="Mon",
+                period=period,
+                duration=1,
+            )
+        )
+    report = check_feasibility(ds)
+    caps = [e for e in report.errors if e.code == "fixed_faculty_daily_cap"]
+    assert caps
+    assert "Meera Iyer" in caps[0].message
+    assert "daily limit of 4" in caps[0].message
+
+
+def test_validate_pins_rejects_unknown_fixed_and_bad_slots():
+    ds = load_seed()
+    problems = validate_pins(
+        ds,
+        {
+            "NOPE#s0": ("Mon", 1, "C-101"),
+            "FX-1": ("Mon", 1, "C-101"),
+            "CSE-3A-DBMS-LEC#s0": ("Funday", 0, "NOPE-ROOM"),
+        },
+    )
+    text = " | ".join(problems)
+    assert "Unknown assignment id 'NOPE#s0'" in text
+    assert "Cannot pin fixed class 'FX-1'" in text
+    assert "unknown day 'Funday'" in text
+    assert "must be between 1 and 8" in text
+    assert "unknown room 'NOPE-ROOM'" in text
+
+
+def test_validate_pins_rejects_course_day_and_basket_time_conflicts():
+    ds = load_seed()
+    problems = validate_pins(
+        ds,
+        {
+            "CSE-3A-DBMS-LEC#s0": ("Mon", 1, "C-101"),
+            "CSE-3A-DBMS-LEC#s1": ("Mon", 2, "C-101"),
+            "MDC-1#s0:MDC-AI": ("Tue", 1, "C-101"),
+            "MDC-1#s0:MDC-IKS": ("Tue", 2, "C-101"),
+        },
+    )
+    text = " | ".join(problems)
+    assert "place course CSE-3A-DBMS-LEC twice on Mon" in text
+    assert "Pinned options of basket session 'MDC-1#s0' disagree on time" in text
+
+
+def test_validate_pins_accepts_valid_pins():
+    ds = load_seed()
+    assert (
+        validate_pins(
+            ds,
+            {
+                "CSE-3A-DBMS-LEC#s0": ("Mon", 1, "C-101"),
+                "MDC-1#s0:MDC-AI": ("Tue", 2, "C-101"),
+            },
+        )
+        == []
+    )
+    assert validate_pins(ds, None) == []

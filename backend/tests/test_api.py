@@ -128,6 +128,67 @@ def test_unknown_profile_rejected(client):
     assert r.status_code == 400
 
 
+def test_empty_profile_list_rejected(client):
+    r = client.post("/api/generate", json={"profiles": [], "time_limit": 0.5})
+    assert r.status_code == 400
+    assert "at least one profile" in r.json()["detail"]
+
+
+def test_duplicate_profiles_rejected(client):
+    r = client.post(
+        "/api/generate",
+        json={"profiles": ["balanced", "balanced"], "time_limit": 0.5},
+    )
+    assert r.status_code == 422
+
+
+def test_unknown_profile_checked_before_infeasible_dataset(client):
+    ds = client.get("/api/dataset").json()
+    f07 = next(f for f in ds["faculty"] if f["id"] == "F07")
+    f07["max_per_week"] = 4
+    try:
+        assert client.put("/api/dataset", json=ds).status_code == 200
+        r = client.post(
+            "/api/generate",
+            json={"profiles": ["does-not-exist"], "time_limit": 0.5},
+        )
+        assert r.status_code == 400
+    finally:
+        assert client.post("/api/dataset/reset").status_code == 200
+
+
+def test_dataset_rejects_structural_errors_without_saving(client):
+    before = client.get("/api/dataset").json()
+    ds = client.get("/api/dataset").json()
+    ds["courses"][0]["faculty_id"] = "F999"
+    r = client.put("/api/dataset", json=ds)
+    assert r.status_code == 422
+    detail = r.json()["detail"]
+    assert "not saved" in detail["message"]
+    assert any(e["code"] == "course_unknown_faculty" for e in detail["errors"])
+    assert detail["feasibility"]["feasible"] is False
+    assert client.get("/api/dataset").json() == before
+
+
+def test_generate_rejects_invalid_pins_without_saving(client, generated):
+    before = {s["id"] for s in client.get("/api/schedules").json()["schedules"]}
+    cases = [
+        ({"NOPE#s0": ["Mon", 1, "C-101"]}, "Unknown assignment id"),
+        ({"FX-1": ["Mon", 1, "C-101"]}, "Cannot pin fixed class"),
+        ({"CSE-3A-DBMS-LEC#s0": ["Tue", 0, "C-101"]}, "must be between 1 and 8"),
+        ({"CSE-3A-DBMS-LEC#s0": ["Mon", 1, "NOPE-ROOM"]}, "unknown room"),
+    ]
+    for pins, fragment in cases:
+        r = client.post(
+            "/api/generate",
+            json={"profiles": ["balanced"], "time_limit": 0.5, "pins": pins},
+        )
+        assert r.status_code == 422, r.text
+        assert fragment in r.json()["detail"]["message"]
+    after = {s["id"] for s in client.get("/api/schedules").json()["schedules"]}
+    assert after == before
+
+
 def test_infeasible_dataset_blocks_generation_then_reset(client):
     ds = client.get("/api/dataset").json()
     f07 = next(f for f in ds["faculty"] if f["id"] == "F07")

@@ -52,6 +52,7 @@ from .roster import (
     teaching_blocks,
 )
 from .scorer import compute_metrics
+from .validation import validate_pins
 
 PROFILES: dict[str, dict[str, float]] = {
     "balanced": {
@@ -244,6 +245,9 @@ class TimetableSolver:
     def solve(self, pins: dict[str, tuple[str, int, str]] | None = None) -> Timetable:
         ds = self.ds
         pins = pins or {}
+        pin_problems = validate_pins(ds, pins)
+        if pin_problems:
+            raise SolverError("Invalid pins: " + "; ".join(pin_problems))
         P = ds.grid.periods_per_day
         days = ds.grid.days
         D = len(days)
@@ -858,6 +862,10 @@ class TimetableSolver:
         pin_day: str,
         pin_period: int,
     ) -> int:
+        if not (1 <= pin_period <= P):
+            raise SolverError(
+                f"Cannot lock {aid}: period {pin_period} is outside 1-{P}."
+            )
         if pin_day not in days:
             raise SolverError(f"Cannot lock {aid}: unknown day '{pin_day}'.")
         t_val = days.index(pin_day) * P + (pin_period - 1)

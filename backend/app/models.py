@@ -28,12 +28,12 @@ class UnavailableSlot(BaseModel):
 
 
 class Batch(BaseModel):
-    id: str = Field(max_length=100)
+    id: str = Field(min_length=1, max_length=100)
     size: int = Field(gt=0)
 
 
 class Room(BaseModel):
-    id: str = Field(max_length=100)
+    id: str = Field(min_length=1, max_length=100)
     name: str = Field(max_length=200)
     kind: RoomKind
     capacity: int = Field(gt=0)
@@ -41,7 +41,7 @@ class Room(BaseModel):
 
 
 class Faculty(BaseModel):
-    id: str = Field(max_length=100)
+    id: str = Field(min_length=1, max_length=100)
     name: str = Field(max_length=200)
     department: str = Field(max_length=200)
     max_per_week: int = Field(default=18, gt=0)
@@ -51,7 +51,7 @@ class Faculty(BaseModel):
 
 
 class Division(BaseModel):
-    id: str = Field(max_length=100)
+    id: str = Field(min_length=1, max_length=100)
     name: str = Field(max_length=200)
     department: str = Field(max_length=200)
     year: int = Field(ge=1)
@@ -66,7 +66,7 @@ class Course(BaseModel):
     A lab course (duration=2, batch='A') becomes one 2-period block for batch A.
     """
 
-    id: str = Field(max_length=100)
+    id: str = Field(min_length=1, max_length=100)
     subject: str = Field(max_length=200)
     division_id: str = Field(max_length=100)
     faculty_id: str = Field(max_length=100)
@@ -79,7 +79,7 @@ class Course(BaseModel):
 
 
 class BasketOption(BaseModel):
-    id: str = Field(max_length=100)
+    id: str = Field(min_length=1, max_length=100)
     subject: str = Field(max_length=200)
     faculty_id: str = Field(max_length=100)
     room_kind: RoomKind = "classroom"
@@ -92,7 +92,7 @@ class Basket(BaseModel):
     Students of every division pick one option from each basket.
     """
 
-    id: str = Field(max_length=100)
+    id: str = Field(min_length=1, max_length=100)
     name: str = Field(max_length=200)
     kind: BasketKind
     sessions_per_week: int = Field(default=1, ge=1, le=6)
@@ -103,7 +103,7 @@ class Basket(BaseModel):
 class FixedClass(BaseModel):
     """A pinned class (orientation, seminar, HOD special class)."""
 
-    id: str = Field(max_length=100)
+    id: str = Field(min_length=1, max_length=100)
     title: str = Field(max_length=200)
     division_id: str | None = Field(default=None, max_length=100)
     faculty_id: str | None = Field(default=None, max_length=100)
