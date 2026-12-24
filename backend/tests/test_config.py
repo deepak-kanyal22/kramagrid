@@ -3,7 +3,7 @@
 import pytest
 
 from app.api import GenerateRequest
-from app.config import default_seed, default_time_limit
+from app.config import default_seed, default_time_limit, version_retention
 
 
 @pytest.mark.parametrize(
@@ -49,3 +49,14 @@ def test_generate_request_uses_env_defaults(monkeypatch):
     explicit = GenerateRequest(time_limit=1.5, seed=99)
     assert explicit.time_limit == 1.5
     assert explicit.seed == 99
+
+
+def test_version_retention_is_validated(monkeypatch):
+    monkeypatch.delenv("KRAMAGRID_VERSION_RETENTION", raising=False)
+    assert version_retention() == 20
+    monkeypatch.setenv("KRAMAGRID_VERSION_RETENTION", "5")
+    assert version_retention() == 5
+    monkeypatch.setenv("KRAMAGRID_VERSION_RETENTION", "0")
+    assert version_retention() == 1
+    monkeypatch.setenv("KRAMAGRID_VERSION_RETENTION", "not-a-number")
+    assert version_retention() == 20

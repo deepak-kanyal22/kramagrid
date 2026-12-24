@@ -49,6 +49,7 @@ def test_compose_is_hardened_and_checks_health():
         "KRAMAGRID_BASIC_AUTH_PASSWORD",
         "FORWARDED_ALLOW_IPS",
         "KRAMAGRID_DISABLE_DOCS",
+        "KRAMAGRID_VERSION_RETENTION",
     ):
         assert env_name in compose
 

@@ -110,6 +110,16 @@ def test_api_token_guards_mutating_routes_only(isolated_db, monkeypatch):
         == 200
     )
     assert client.delete("/api/schedules/nope").status_code == 401
+    assert (
+        client.post("/api/maintenance/storage", json={"vacuum": False}).status_code == 401
+    )
+    maintained = client.post(
+        "/api/maintenance/storage",
+        json={"keep": 5, "vacuum": False},
+        headers={"X-API-Key": "dummy-test-token"},
+    )
+    assert maintained.status_code == 200
+    assert maintained.json()["integrity"] == "ok"
 
 
 def test_body_size_limit_rejects_oversized_payload(isolated_db, monkeypatch):

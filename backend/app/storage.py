@@ -13,7 +13,7 @@ from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 
-from .config import db_path as _db_path
+from .config import db_path as _db_path, version_retention as _version_retention
 from .models import Timetable
 
 SCHEMA_VERSION = 2
@@ -164,6 +164,24 @@ def _snapshot_current(conn: sqlite3.Connection, schedule_id: str) -> None:
     )
 
 
+def _trim_versions(conn: sqlite3.Connection, schedule_id: str, keep: int) -> int:
+    """Delete all but the newest ``keep`` snapshots for one schedule."""
+    keep = max(1, int(keep))
+    rows = conn.execute(
+        "SELECT version FROM schedule_versions WHERE schedule_id = ? "
+        "ORDER BY version DESC",
+        (schedule_id,),
+    ).fetchall()
+    stale = [row["version"] for row in rows[keep:]]
+    if not stale:
+        return 0
+    conn.executemany(
+        "DELETE FROM schedule_versions WHERE schedule_id = ? AND version = ?",
+        [(schedule_id, version) for version in stale],
+    )
+    return len(stale)
+
+
 def _save_schedule_row(conn: sqlite3.Connection, tt: Timetable) -> None:
     _snapshot_current(conn, tt.id)
     conn.execute(
@@ -201,6 +219,7 @@ def save_schedule(tt: Timetable) -> Timetable:
     """Insert or update a timetable (upsert by id), snapshotting the old version."""
     with _db() as conn:
         _save_schedule_row(conn, tt)
+        _trim_versions(conn, tt.id, _version_retention())
     return tt
 
 
@@ -211,6 +230,7 @@ def save_schedules(timetables: list[Timetable]) -> list[Timetable]:
     with _db() as conn:
         for tt in timetables:
             _save_schedule_row(conn, tt)
+            _trim_versions(conn, tt.id, _version_retention())
     return timetables
 
 
@@ -354,4 +374,98 @@ def restore_version(schedule_id: str, version: int) -> Timetable | None:
                 schedule_id,
             ),
         )
+        _trim_versions(conn, schedule_id, _version_retention())
     return get_schedule(schedule_id)
+
+
+# ---------------------------------------------------------------------------
+# storage maintenance
+# ---------------------------------------------------------------------------
+
+
+def prune_versions(
+    keep: int | None = None, schedule_id: str | None = None
+) -> dict[str, int]:
+    """Drop orphaned snapshots and keep only the newest N snapshots per schedule.
+
+    ``keep`` defaults to ``KRAMAGRID_VERSION_RETENTION``. Live schedule rows are
+    never touched; only rows in ``schedule_versions`` are pruned.
+    """
+    keep_value = max(1, int(_version_retention() if keep is None else keep))
+    with _db() as conn:
+        orphaned = conn.execute(
+            "DELETE FROM schedule_versions WHERE NOT EXISTS ("
+            "SELECT 1 FROM schedules WHERE schedules.id = schedule_versions.schedule_id)"
+        ).rowcount
+        if schedule_id is not None:
+            exists = conn.execute(
+                "SELECT 1 FROM schedules WHERE id = ?", (schedule_id,)
+            ).fetchone()
+            ids = [schedule_id] if exists else []
+        else:
+            ids = [row["id"] for row in conn.execute("SELECT id FROM schedules")]
+        stale = sum(_trim_versions(conn, sid, keep_value) for sid in ids)
+    return {
+        "keep": keep_value,
+        "orphaned_versions_removed": orphaned,
+        "stale_versions_removed": stale,
+    }
+
+
+def storage_stats() -> dict[str, int]:
+    """Return row counts and on-disk sizes for the active SQLite database."""
+    with _db() as conn:
+        schedules = conn.execute("SELECT COUNT(*) FROM schedules").fetchone()[0]
+        versions = conn.execute("SELECT COUNT(*) FROM schedule_versions").fetchone()[0]
+        orphans = conn.execute(
+            "SELECT COUNT(*) FROM schedule_versions WHERE NOT EXISTS ("
+            "SELECT 1 FROM schedules WHERE schedules.id = schedule_versions.schedule_id)"
+        ).fetchone()[0]
+    db_file = Path(_db_path())
+    wal_file = Path(f"{db_file}-wal")
+    return {
+        "schedules": schedules,
+        "versions": versions,
+        "orphaned_versions": orphans,
+        "database_bytes": db_file.stat().st_size if db_file.exists() else 0,
+        "wal_bytes": wal_file.stat().st_size if wal_file.exists() else 0,
+    }
+
+
+def maintain_storage(keep: int | None = None, vacuum: bool = True) -> dict:
+    """Prune history, verify integrity, checkpoint WAL and optionally VACUUM.
+
+    Intended for periodic operator maintenance (see ``scripts/maintain_db.py``)
+    or the token-protected maintenance endpoint. Raises if SQLite reports
+    database corruption instead of compacting a damaged file.
+    """
+    keep_value = max(1, int(_version_retention() if keep is None else keep))
+    pruned = prune_versions(keep=keep_value)
+    conn = _connect()
+    try:
+        # Autocommit mode is required for VACUUM and WAL checkpoints.
+        conn.isolation_level = None
+        integrity_rows = conn.execute("PRAGMA integrity_check").fetchall()
+        integrity = [str(row[0]) for row in integrity_rows]
+        if integrity != ["ok"]:
+            raise RuntimeError(
+                "SQLite integrity check failed: " + "; ".join(integrity[:5])
+            )
+        checkpoint = conn.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()
+        vacuumed = False
+        if vacuum:
+            conn.execute("VACUUM")
+            checkpoint = conn.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()
+            vacuumed = True
+        conn.execute("PRAGMA optimize")
+    finally:
+        conn.close()
+    stats = storage_stats()
+    return {
+        "integrity": "ok",
+        "vacuumed": vacuumed,
+        "keep": keep_value,
+        "wal_checkpoint_busy": bool(checkpoint[0]) if checkpoint else False,
+        **pruned,
+        **stats,
+    }

@@ -508,3 +508,20 @@ def test_generate_failure_does_not_partially_save(client, generated, monkeypatch
     assert "simulated failure" in r.json()["detail"]["message"]
     after = {s["id"] for s in client.get("/api/schedules").json()["schedules"]}
     assert after == before
+
+
+def test_storage_maintenance_endpoint(client):
+    r = client.post(
+        "/api/maintenance/storage", json={"keep": 1000, "vacuum": False}
+    )
+    assert r.status_code == 200, r.text
+    report = r.json()
+    assert report["integrity"] == "ok"
+    assert report["vacuumed"] is False
+    assert report["keep"] == 1000
+    assert report["orphaned_versions"] == 0
+    assert report["schedules"] >= 1
+    assert "versions" in report
+
+    bad = client.post("/api/maintenance/storage", json={"keep": 0})
+    assert bad.status_code == 422

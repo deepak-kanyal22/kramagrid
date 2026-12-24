@@ -82,6 +82,11 @@ class MoveRequest(BaseModel):
     time_limit: float = Field(default=2.0, ge=0.5, le=60.0)
 
 
+class StorageMaintenanceRequest(BaseModel):
+    keep: int | None = Field(default=None, ge=1, le=10000)
+    vacuum: bool = True
+
+
 class MoveResponse(BaseModel):
     valid: bool
     violations: list[Violation] = []
@@ -216,6 +221,20 @@ def reset_dataset() -> dict:
 def validate_dataset(dataset: CollegeDataset | None = None) -> FeasibilityReport:
     ds = dataset if dataset is not None else load_active()
     return check_feasibility(ds)
+
+
+# ---------------------------------------------------------------------------
+# storage maintenance
+# ---------------------------------------------------------------------------
+
+
+@router.post("/maintenance/storage", dependencies=[Depends(require_admin_token)])
+def maintain_storage(req: StorageMaintenanceRequest) -> dict:
+    """Prune old snapshots, run an integrity check and compact SQLite."""
+    try:
+        return storage.maintain_storage(keep=req.keep, vacuum=req.vacuum)
+    except RuntimeError as exc:
+        raise HTTPException(status_code=500, detail=str(exc)) from exc
 
 
 # ---------------------------------------------------------------------------

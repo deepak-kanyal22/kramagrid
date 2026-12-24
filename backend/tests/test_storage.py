@@ -252,3 +252,98 @@ def test_list_schedules_returns_summaries():
     beta = next(r for r in listed if r["id"] == "b")
     assert beta["version"] == 2
     assert beta["metrics"] is None
+
+
+def test_saves_automatically_prune_snapshots_to_retention(monkeypatch):
+    monkeypatch.setenv("KRAMAGRID_VERSION_RETENTION", "2")
+    for version in range(1, 7):
+        storage.save_schedule(make_tt(version=version, name=f"V{version}"))
+    versions = [v["version"] for v in storage.list_versions("sched1")]
+    assert versions == [5, 4]
+    assert storage.get_version("sched1", 3) is None
+    assert storage.get_schedule("sched1").name == "V6"
+
+
+def test_prune_versions_removes_orphans_and_obeys_schedule_scope():
+    for sid in ("a", "b"):
+        for version in range(1, 5):
+            storage.save_schedule(make_tt(sid, version=version, name=f"{sid}-{version}"))
+    # Simulate a legacy/failed database with a snapshot whose schedule is gone.
+    with storage._db() as conn:
+        conn.execute(
+            "INSERT INTO schedule_versions "
+            "(schedule_id, version, name, profile, created_at, status, score, "
+            "metrics_json, assignments_json, dataset_json, saved_at) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (
+                "ghost",
+                1,
+                "Ghost",
+                "balanced",
+                "2026-01-01T00:00:00+00:00",
+                "draft",
+                None,
+                None,
+                "[]",
+                None,
+                "2026-01-01T00:00:00+00:00",
+            ),
+        )
+    result = storage.prune_versions(keep=1, schedule_id="a")
+    assert result == {
+        "keep": 1,
+        "orphaned_versions_removed": 1,
+        "stale_versions_removed": 2,
+    }
+    assert [v["version"] for v in storage.list_versions("a")] == [3]
+    assert [v["version"] for v in storage.list_versions("b")] == [3, 2, 1]
+
+
+def test_maintain_storage_integrity_vacuum_and_stats():
+    for version in range(1, 5):
+        storage.save_schedule(make_tt(version=version, name=f"V{version}"))
+    report = storage.maintain_storage(keep=1, vacuum=True)
+    assert report["integrity"] == "ok"
+    assert report["vacuumed"] is True
+    assert report["keep"] == 1
+    assert report["stale_versions_removed"] == 2
+    assert report["orphaned_versions"] == 0
+    assert report["versions"] == 1
+    assert report["schedules"] == 1
+    assert report["database_bytes"] > 0
+    assert storage.get_schedule("sched1").name == "V4"
+
+
+def test_maintain_storage_can_skip_vacuum():
+    storage.save_schedule(make_tt(version=1))
+    storage.save_schedule(make_tt(version=2))
+    report = storage.maintain_storage(keep=10, vacuum=False)
+    assert report["integrity"] == "ok"
+    assert report["vacuumed"] is False
+    assert report["versions"] == 1
+
+
+def test_maintenance_cli_reports_json(monkeypatch):
+    import json
+    import os
+    import subprocess
+    import sys
+    from pathlib import Path
+
+    for version in range(1, 4):
+        storage.save_schedule(make_tt(version=version, name=f"V{version}"))
+    script = (
+        Path(storage.__file__).resolve().parents[1] / "scripts" / "maintain_db.py"
+    )
+    proc = subprocess.run(
+        [sys.executable, str(script), "--keep", "1", "--no-vacuum"],
+        env={**os.environ, "KRAMAGRID_VERSION_RETENTION": "2"},
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert proc.returncode == 0, proc.stderr
+    report = json.loads(proc.stdout)
+    assert report["integrity"] == "ok"
+    assert report["keep"] == 1
+    assert report["versions"] == 1

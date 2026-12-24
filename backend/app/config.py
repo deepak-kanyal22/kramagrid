@@ -41,6 +41,15 @@ def default_seed() -> int:
         return 42
 
 
+def version_retention() -> int:
+    """Maximum historical snapshots retained per schedule (default 20)."""
+    try:
+        value = int(os.environ.get("KRAMAGRID_VERSION_RETENTION", "20"))
+    except ValueError:
+        value = 20
+    return max(1, value)
+
+
 def cors_origins() -> list[str]:
     """Explicitly allowed CORS origins (empty by default = same-origin only).
 
