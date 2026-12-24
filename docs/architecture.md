@@ -27,6 +27,10 @@ A timetable is a `Timetable` with a list of `Assignment`s. Every assignment has 
 
 The expected assignment set is derived independently by `verifier.expected_blocks(ds)`.
 
+Each stored timetable also carries an internal snapshot of the `CollegeDataset` it was generated
+against. That snapshot is used for subsequent edits, verification and rollback, and is excluded
+from every API response.
+
 ## 2. Feasibility pre-check (`validation.py`)
 
 Before solving, `check_feasibility(ds)` runs structural validation plus demand-vs-capacity checks and
@@ -41,8 +45,15 @@ returns plain-English issues with actionable fixes:
 | Every requirement has a fitting room | "No classroom tagged 'computer' seats the 60 students of …" |
 | Faculty weekly limit / daily cap / unavailable capacity | "Dr. Vikram Rao needs 19 periods/week but the weekly limit is 18. Reduce by 1 period or raise the limit to 19." |
 | Fixed class clashes & lunch crossing | "Fixed class 'Orientation' clashes with 'ECE Seminar' on Mon period 1." |
+| Fixed class resources | Faculty availability conflict, room capacity below division size, fixed load above daily cap, and a warning when no division/faculty/room is attached |
+| Assignment-id collisions | Two generated/fixed definitions producing the same assignment id are rejected with both owners named |
 
-`/api/generate` refuses to run when the dataset is infeasible and returns the report (HTTP 422).
+`/api/dataset` (`PUT`) rejects structural errors with HTTP 422 and leaves the active dataset
+unchanged; structurally valid but infeasible datasets can still be saved so admins can inspect
+the report. `/api/generate` refuses to run when the dataset is infeasible and returns the report
+(HTTP 422). Generation pins are also validated up front: unknown assignment ids, attempts to pin
+fixed classes, out-of-range day/period/room values, two sessions of one course on the same day, and
+basket options pinned to conflicting times are rejected with HTTP 422.
 
 ## 3. CP-SAT formulation (`solver.py`)
 
@@ -172,13 +183,23 @@ highlight legal cells in green and by the tests to generate valid moves.
 - `resolve: true` (core sessions) — pin the moved session at the requested time and room, re-solve
   with CP-SAT (profile preserved), verify, save as a new version.
 
-### Version history (`storage.py`)
+### Version history and storage (`storage.py`)
 
-`schedules` holds the live timetable; `schedule_versions` holds immutable snapshots keyed by
-`(schedule_id, version)`. Every `save_schedule` call first snapshots the previous row if absent.
+`schedules` holds the live timetable plus an internal `dataset_json` snapshot;
+`schedule_versions` holds immutable snapshots keyed by `(schedule_id, version)`, including the
+matching dataset snapshot. Every `save_schedule` call first snapshots the previous row if absent.
 `restore_version` snapshots the current row, then copies the old content back as a new draft
-version (`version = current + 1`), so no state is ever lost. Deleting a schedule removes its
-versions too.
+version (`version = current + 1`), so no state is ever lost. Publishing and rollback verify the
+target timetable against its own snapshot before changing stored state. Deleting a schedule
+removes its versions too.
+
+SQLite opens in WAL mode with a 5-second busy timeout and a schema version (`user_version = 2`,
+with migration for older databases). Generation saves all variants in one transaction. Snapshot
+history is bounded per schedule by `KRAMAGRID_VERSION_RETENTION` (default 20); older snapshots are
+pruned automatically after saves/restores. `prune_versions()` also removes orphaned snapshots,
+and `maintain_storage()` (CLI `scripts/maintain_db.py` or token-protected
+`POST /api/maintenance/storage`) verifies integrity, checkpoints/truncates the WAL and optionally
+runs `VACUUM`.
 
 ## 7. Substitutes (`substitutes.py`)
 

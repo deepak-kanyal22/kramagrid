@@ -13,6 +13,11 @@ cd ../frontend && npm run build
 
 Open http://localhost:8000 in a browser. Have a second tab open on the dataset page.
 
+If the backend is started with `KRAMAGRID_API_TOKEN=…`, click **API token** (top right) and enter
+it before generating or editing; the UI sends `X-API-Key` automatically. Setting
+`KRAMAGRID_BASIC_AUTH_USER` and `KRAMAGRID_BASIC_AUTH_PASSWORD` optionally gates the whole app
+(except `/api/health`) behind HTTP Basic Auth.
+
 ## The pitch (30 seconds)
 
 > "Colleges spend 3–5 days building timetables manually and still end up with 10–20 clashes.
@@ -40,8 +45,9 @@ Open **Dataset**. Tabs:
 - **Faculty** — weekly/daily limits and availability windows (e.g. Ritu Bansal unavailable on
   Saturdays).
 
-Optional: show `PUT /api/validate` failure in Swagger — set a teacher's limit to 4 and the report
-explains exactly how many periods to remove.
+Optional: show `POST /api/validate` failure in Swagger — set a teacher's limit to 4 and the report
+explains exactly how many periods to remove. (A structurally malformed `PUT /api/dataset` returns
+422 without replacing the active dataset.)
 
 ### 3. Generate — three optimised variants (60 s)
 
@@ -91,7 +97,8 @@ Click **Open timetable** on the best variant.
 
 - "Hard constraints guaranteed by CP-SAT, verified by an independent checker; soft metrics scored
   transparently; editing and rollback are versioned; exports ready for notice boards and ERP."
-- Mention test suite: **98 backend tests** including adversarial verifier tests.
+- Mention test suite: **166 backend tests** including adversarial verifier tests, security
+  regression tests, storage/retention maintenance and deployment checks.
 
 ## Technical Q&A cheat sheet
 
@@ -102,6 +109,6 @@ Click **Open timetable** on the best variant.
 | How fast? | Greedy feasible schedule in ~0.02 s; 3 optimised variants in ~6 s (2 s each). |
 | What if constraints conflict? | Feasibility pre-check explains demand/supply gaps; solver errors return a human-readable message. |
 | How do you trust the output? | `verifier.py` independently re-checks all hard rules; every stored schedule passes with 0 violations. |
-| Where is data stored? | SQLite (`schedules` + `schedule_versions` snapshots). |
+| Where is data stored? | SQLite (`schedules` + `schedule_versions` snapshots, WAL mode, bounded retention via `KRAMAGRID_VERSION_RETENTION`; prune/vacuum with `scripts/maintain_db.py`). |
 | Does it scale? | Time-indexed model, symmetry breaking, warm start; multi-department/multi-shift is data-only — add divisions/rooms. |
 | Can I plug my college? | Yes — edit `dataset` JSON via `PUT /api/dataset` or regenerate the seed script. |

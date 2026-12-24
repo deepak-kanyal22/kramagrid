@@ -116,10 +116,10 @@ Dataset  ──▶  Feasibility pre-check  ──▶  Greedy warm start  ──�
 |---|---|
 | Solver | Python 3.11, **Google OR-Tools CP-SAT** |
 | API | FastAPI, Pydantic v2, Uvicorn |
-| Storage | SQLite (schedules + version snapshots) |
+| Storage | SQLite (WAL, dataset snapshots, retention + maintenance) |
 | Exports | openpyxl (Excel), CSV, print CSS |
 | Frontend | React 18, TypeScript, Vite, React Router |
-| Tests | pytest + FastAPI TestClient (111 tests, including security regressions) |
+| Tests | pytest + FastAPI TestClient (166 tests, including security and deployment regressions) |
 
 ## Architecture
 
@@ -137,13 +137,15 @@ kramagrid/
 │   │   ├── scorer.py        # metrics + composite score (recomputed independently)
 │   │   ├── suggest.py       # "where can this go?" feasible placement finder
 │   │   ├── substitutes.py   # faculty leave / substitution suggestions
-│   │   ├── storage.py       # SQLite schedules + version history
+│   │   ├── storage.py       # SQLite schedules, snapshots, retention + maintenance
 │   │   ├── export.py        # Excel workbook + CSV builders
 │   │   ├── config.py        # environment-driven runtime config
+│   │   ├── security.py      # API token, optional Basic Auth, headers, limits
 │   │   ├── api.py           # REST endpoints
 │   │   └── main.py          # app entrypoint + built frontend hosting
 │   ├── data/seed_college.json
 │   ├── scripts/generate_seed.py
+│   ├── scripts/maintain_db.py
 │   └── tests/               # pytest suite
 ├── frontend/
 │   └── src/
@@ -249,6 +251,26 @@ public), and/or `KRAMAGRID_API_TOKEN` for mutating API routes via `X-API-Key`. L
 unless a separate frontend origin is used, and consider `KRAMAGRID_ENABLE_HSTS=true` and
 `KRAMAGRID_DISABLE_DOCS=true` once served over HTTPS.
 
+In the browser UI, click **API token** (top right) when the server has `KRAMAGRID_API_TOKEN`
+configured; the token is kept in `sessionStorage` and sent as `X-API-Key` on mutating requests.
+
+### Storage maintenance
+
+Snapshots are retained per schedule according to `KRAMAGRID_VERSION_RETENTION` (default 20) and
+older snapshots are pruned automatically. For operator maintenance — pruning orphaned/old
+snapshots, checking SQLite integrity, truncating the WAL and reclaiming disk with `VACUUM` — run:
+
+```bash
+cd backend
+.venv/bin/python scripts/maintain_db.py --keep 20
+.venv/bin/python scripts/maintain_db.py --no-vacuum   # skip disk compaction
+```
+
+The same operation is available as the token-protected `POST /api/maintenance/storage` admin
+endpoint. It returns the integrity result, rows pruned, remaining counts and database/WAL sizes.
+Take a filesystem backup before maintenance if the database is important; `VACUUM` rewrites the
+database file.
+
 ### Run the solver from the terminal
 
 ```bash
@@ -272,39 +294,48 @@ for tt in solve_variants(ds, time_limit=2.0):
 | GET | `/api/health` | Liveness check |
 | GET | `/api/meta` | Profiles with labels and descriptions |
 | GET | `/api/dataset` | Active college dataset |
-| PUT | `/api/dataset` | Save a dataset (returns feasibility report) |
+| PUT | `/api/dataset` | Save a structurally valid dataset (returns feasibility report; 422 if malformed) |
 | POST | `/api/dataset/reset` | Restore the seeded sample college |
 | POST | `/api/validate` | Feasibility pre-check (active or supplied dataset) |
 | POST | `/api/generate` | Solve variants (`profiles`, `time_limit`, `pins`, `store`) |
+| GET | `/api/student/timetable?division_id=&batch=` | Published-only student view (404 until published) |
 | GET | `/api/schedules` | List saved schedules (summaries) |
 | GET | `/api/schedules/{id}` | Full timetable |
 | DELETE | `/api/schedules/{id}` | Delete schedule + its versions |
-| POST | `/api/schedules/{id}/publish` | Publish (others return to draft) |
+| POST | `/api/schedules/{id}/publish` | Publish after verification (others return to draft) |
 | GET | `/api/schedules/{id}/verify` | Re-run the independent verifier |
 | GET | `/api/schedules/{id}/view?by=&id=` | Filter by `division`, `faculty`, `room`, `basket` |
 | GET | `/api/schedules/{id}/where-can-this-go/{assignment}` | All valid placements for one class |
 | GET | `/api/schedules/{id}/substitutes?faculty_id=&day=&period=` | Free qualified substitutes |
-| GET | `/api/schedules/{id}/versions` | Version snapshots |
-| POST | `/api/schedules/{id}/rollback/{version}` | Restore a snapshot as a new draft version |
+| GET | `/api/schedules/{id}/versions` | Retained version snapshots (newest first) |
+| POST | `/api/schedules/{id}/rollback/{version}` | Restore a verified snapshot as a new draft version |
 | POST | `/api/schedules/{id}/move` | Validate a move or `resolve: true` to re-solve around it |
+| POST | `/api/maintenance/storage` | Prune snapshots, check integrity, checkpoint/VACUUM SQLite |
 | GET | `/api/schedules/{id}/export.xlsx` | Excel workbook |
 | GET | `/api/schedules/{id}/export.csv` | CSV export |
 
-Interactive documentation with schemas is available at `/docs` (Swagger UI).
+Routes that mutate state require `X-API-Key` when `KRAMAGRID_API_TOKEN` is configured. Interactive
+documentation with schemas is available at `/docs` (Swagger UI).
 
 ### Environment variables
 
 | Variable | Default | Purpose |
 |---|---|---|
 | `KRAMAGRID_DB` | `backend/data/schedules.db` | SQLite database path |
-| `KRAMAGRID_TIME_LIMIT` | `2.0` | Default CP-SAT seconds per variant (API cap: 30s) |
+| `KRAMAGRID_TIME_LIMIT` | `2.0` | Default CP-SAT seconds per variant, clamped to `0.5–30.0` (invalid values fall back to `2.0`) |
 | `KRAMAGRID_SEED` | `42` | Default solver random seed |
-| `KRAMAGRID_CORS_ORIGINS` | _(empty)_ | Comma-separated explicit trusted origins; empty = same-origin only |
-| `KRAMAGRID_API_TOKEN` | _(empty)_ | Optional operator token required via `X-API-Key` on mutating routes |
+| `KRAMAGRID_CORS_ORIGINS` | _(empty)_ | Comma-separated explicit trusted origins; empty = same-origin only; `*` ignored |
+| `KRAMAGRID_API_TOKEN` | _(empty)_ | Optional operator token required via `X-API-Key` on state-changing routes |
+| `KRAMAGRID_BASIC_AUTH_USER` | _(empty)_ | Optional app-wide HTTP Basic Auth username (must be paired with password) |
+| `KRAMAGRID_BASIC_AUTH_PASSWORD` | _(empty)_ | Optional app-wide HTTP Basic Auth password; `/api/health` stays public |
+| `KRAMAGRID_RATE_LIMIT_GENERATE` | `6` | Max `POST /api/generate` requests per client per minute |
+| `KRAMAGRID_RATE_LIMIT_MOVE` | `30` | Max `POST /api/schedules/{id}/move` requests per client per minute |
 | `KRAMAGRID_MAX_BODY_BYTES` | `2000000` | Maximum accepted HTTP request body size |
-| `KRAMAGRID_SOLVER_CONCURRENCY` | `1` | Maximum concurrent CP-SAT solver runs per process |
+| `KRAMAGRID_SOLVER_CONCURRENCY` | `1` | Maximum concurrent CP-SAT solver runs per process (`1–8`) |
+| `KRAMAGRID_VERSION_RETENTION` | `20` | Historical snapshots kept per schedule (minimum `1`; older snapshots pruned) |
 | `KRAMAGRID_ENABLE_HSTS` | `false` | Emit HSTS header when serving over HTTPS |
 | `KRAMAGRID_DISABLE_DOCS` | `false` | Disable `/docs`, `/redoc` and `/openapi.json` |
+| `FORWARDED_ALLOW_IPS` | `127.0.0.1` | Trusted reverse-proxy IPs/CIDRs for `X-Forwarded-*` when running behind a proxy |
 
 ## Sample dataset
 
@@ -322,21 +353,26 @@ The seeded sample college (`backend/data/seed_college.json`, regenerable with
 
 ```bash
 cd backend
-.venv/bin/pytest -q        # 111 tests: solver, verifier, scorer, exports, API, storage, security
+.venv/bin/pytest -q        # 166 tests: solver, verifier, scorer, exports, API, storage, security, deployment
 ```
 
 The suite covers:
 
-- **validation** — structural errors and every plain-language feasibility diagnostic
+- **validation** — structural errors, assignment-id collisions, fixed-class checks and every
+  plain-language feasibility diagnostic
 - **solver** — every required block present, zero verifier violations across all three profiles,
-  lab continuity/lunch, basket concurrency, pins, infeasible inputs
+  lab continuity/lunch, basket concurrency, pins (including invalid pin rejection), infeasible inputs
 - **verifier** — 15 adversarial tests planting each kind of violation (clashes, room fit, lunch,
   availability, load limits, basket desync, fixed-class moves)
 - **heuristic** — greedy validity, determinism, pins, profile sensitivity
 - **scorer** — gap counting, lunch semantics, consecutive breaches, metric bounds
-- **exports** — workbook structure, sheets, rows, CSV format
-- **API** — full generation → view → edit → resolve → publish → export flows
-- **storage** — snapshots, version list, restore, delete
+- **exports** — workbook structure, sheets, concurrent lab rows, CSV format
+- **API** — generation → view → edit → resolve → publish → export, student published-only view,
+  dataset snapshots and verified rollback, atomic generation failure handling
+- **storage** — snapshots, restore, delete, retention pruning, orphan cleanup, WAL/integrity/VACUUM
+  maintenance and maintenance CLI
+- **security** — API token, optional Basic Auth, rate limits, body-size limits, headers, CORS
+- **deployment** — Dockerfile/Compose hardening, healthcheck, ignored secrets/runtime state
 
 Frontend production build is type-checked with `npm run build` (`tsc --noEmit && vite build`).
 
