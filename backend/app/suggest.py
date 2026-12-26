@@ -15,6 +15,25 @@ from .models import Assignment, CollegeDataset
 from .verifier import expected_blocks, verify_timetable
 
 
+def candidate_rooms(ds: CollegeDataset, assignment_id: str):
+    """Rooms that can physically host an assignment (kind, capacity, tag)."""
+    spec = expected_blocks(ds).get(assignment_id)
+    if spec is None:
+        return []
+    room_kind = spec["room_kind"]
+    room_tag = spec["room_tag"]
+    headcount = spec["headcount"]
+    if room_kind is None:
+        return list(ds.rooms)
+    return [
+        r
+        for r in ds.rooms
+        if r.kind == room_kind
+        and (headcount is None or r.capacity >= headcount)
+        and (not room_tag or room_tag in r.tags)
+    ]
+
+
 def find_valid_placements(
     ds: CollegeDataset,
     assignments: list[Assignment],
@@ -25,8 +44,7 @@ def find_valid_placements(
     Each result is {"day", "period", "room_id", "room_name"}.
     Fixed classes and unknown ids return an empty list.
     """
-    exp = expected_blocks(ds)
-    spec = exp.get(assignment_id)
+    spec = expected_blocks(ds).get(assignment_id)
     if spec is None:
         return []
 
@@ -36,19 +54,7 @@ def find_valid_placements(
         return []
 
     # rooms that can host this requirement (kind, capacity, tag)
-    room_kind = spec["room_kind"]
-    room_tag = spec["room_tag"]
-    headcount = spec["headcount"]
-    if room_kind is None:
-        candidates = ds.rooms
-    else:
-        candidates = [
-            r
-            for r in ds.rooms
-            if r.kind == room_kind
-            and (headcount is None or r.capacity >= headcount)
-            and (not room_tag or room_tag in r.tags)
-        ]
+    candidates = candidate_rooms(ds, assignment_id)
 
     P = ds.grid.periods_per_day
     days = ds.grid.days

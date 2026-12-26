@@ -325,6 +325,121 @@ def test_move_with_resolve_pins_and_reschedules(client, generated):
     assert client.get(f"/api/schedules/{sid}/verify").json()["valid"] is True
 
 
+def test_move_without_room_picks_a_valid_room(client, generated):
+    """Omitted room_id lets the server choose the first valid room in one request."""
+    sid = generated["id"]
+    ds = load_seed()
+    current = client.get(f"/api/schedules/{sid}").json()
+    assignments = [Assignment.model_validate(a) for a in current["assignments"]]
+    aid, day, period, _room = _find_valid_move(ds, assignments)
+
+    resp = client.post(
+        f"/api/schedules/{sid}/move",
+        json={"assignment_id": aid, "day": day, "period": period},
+    )
+    assert resp.status_code == 200, resp.text
+    body = resp.json()
+    assert body["valid"] is True
+    sched = body["schedule"]
+    assert sched["version"] == current["version"] + 1
+    moved = next(a for a in sched["assignments"] if a["id"] == aid)
+    assert (moved["day"], moved["period"]) == (day, period)
+    assert moved["room_id"]
+    assert client.get(f"/api/schedules/{sid}/verify").json()["valid"] is True
+
+
+def test_move_without_room_reports_conflicts_when_no_room_works(client, generated):
+    sid = generated["id"]
+    current = client.get(f"/api/schedules/{sid}").json()
+    target = next(a for a in current["assignments"] if a["id"] == "CSE-3A-DM-LEC#s0")
+    other = next(
+        a
+        for a in current["assignments"]
+        if a["source"] == "core"
+        and a["division_id"] == "CSE-3A"
+        and a["id"] != target["id"]
+        and (a["day"], a["period"]) != (target["day"], target["period"])
+    )
+    resp = client.post(
+        f"/api/schedules/{sid}/move",
+        json={"assignment_id": target["id"], "day": other["day"], "period": other["period"]},
+    )
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["valid"] is False
+    assert body["schedule"] is None
+    assert body["violations"]
+    after = client.get(f"/api/schedules/{sid}").json()
+    assert after["version"] == current["version"]
+    assert after["assignments"] == current["assignments"]
+
+
+def test_move_keeps_schedule_name_and_published_status(client, generated):
+    """Published timetables stay live through edits and rollback; names survive resolve."""
+    r = client.post("/api/generate", json={"profiles": ["balanced"], "time_limit": 1.0})
+    assert r.status_code == 200, r.text
+    sid = r.json()["variants"][0]["id"]
+    try:
+        tt = storage.get_schedule(sid)
+        assert tt is not None
+        tt.name = "Custom Published Timetable"
+        storage.save_schedule(tt)
+        pub = client.post(f"/api/schedules/{sid}/publish")
+        assert pub.status_code == 200, pub.text
+        assert pub.json()["status"] == "published"
+
+        ds = load_seed()
+        current = client.get(f"/api/schedules/{sid}").json()
+        assignments = [Assignment.model_validate(a) for a in current["assignments"]]
+        aid, day, period, _room = _find_valid_move(ds, assignments)
+        moved = client.post(
+            f"/api/schedules/{sid}/move",
+            json={"assignment_id": aid, "day": day, "period": period},
+        )
+        assert moved.status_code == 200, moved.text
+        moved_body = moved.json()
+        assert moved_body["valid"] is True
+        assert moved_body["schedule"]["status"] == "published"
+        assert moved_body["schedule"]["name"] == "Custom Published Timetable"
+        assert client.get("/api/student/timetable").status_code == 200
+        version_after_move = moved_body["schedule"]["version"]
+
+        # resolve mode pins one class and re-solves the rest
+        os_aid = "CSE-3A-OS-LEC#s0"
+        placements = greedy_schedule(ds, seeds=range(20))
+        day_idx, start, room = placements[os_aid]
+        resolved = client.post(
+            f"/api/schedules/{sid}/move",
+            json={
+                "assignment_id": os_aid,
+                "day": ds.grid.days[day_idx],
+                "period": start,
+                "room_id": room,
+                "resolve": True,
+                "time_limit": 1.0,
+            },
+        )
+        assert resolved.status_code == 200, resolved.text
+        resolved_body = resolved.json()
+        assert resolved_body["valid"] is True
+        assert resolved_body["schedule"]["status"] == "published"
+        assert resolved_body["schedule"]["name"] == "Custom Published Timetable"
+        assert resolved_body["schedule"]["version"] == version_after_move + 1
+        assert client.get("/api/student/timetable").status_code == 200
+
+        # rolling back a live timetable keeps it live
+        current_version = resolved_body["schedule"]["version"]
+        rolled = client.post(f"/api/schedules/{sid}/rollback/1")
+        assert rolled.status_code == 200, rolled.text
+        rolled_body = rolled.json()
+        assert rolled_body["status"] == "published"
+        assert rolled_body["version"] == current_version + 1
+        assert client.get("/api/student/timetable").status_code == 200
+        assert client.get(f"/api/schedules/{sid}/verify").json()["valid"] is True
+    finally:
+        storage.delete_schedule(sid)
+
+
 def test_move_fixed_class_rejected(client, generated):
     sid = generated["id"]
     resp = client.post(

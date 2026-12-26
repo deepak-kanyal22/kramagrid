@@ -4,6 +4,8 @@ from pathlib import Path
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.staticfiles import StaticFiles
+from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from . import __version__
 from .api import router as api_router
@@ -13,6 +15,34 @@ from .security import (
     BodySizeLimitMiddleware,
     SecurityHeadersMiddleware,
 )
+
+
+def _spa_fallback_allowed(path: str) -> bool:
+    """Only extensionless client-side routes may fall back to index.html.
+
+    API routes and static asset paths must return a real 404 instead of the
+    SPA shell, otherwise broken requests silently look like successful HTML.
+    """
+    normalized = path.strip("/")
+    if not normalized:
+        return False
+    if normalized == "api" or normalized.startswith("api/"):
+        return False
+    if normalized == "assets" or normalized.startswith("assets/"):
+        return False
+    return "." not in normalized.rsplit("/", 1)[-1]
+
+
+class _SPAStaticFiles(StaticFiles):
+    """Serve index.html for client-side routes (React Router)."""
+
+    async def get_response(self, path: str, scope):
+        try:
+            return await super().get_response(path, scope)
+        except StarletteHTTPException as exc:
+            if exc.status_code == 404 and _spa_fallback_allowed(path):
+                return await super().get_response("index.html", scope)
+            raise
 
 
 def create_app() -> FastAPI:
@@ -59,20 +89,6 @@ def create_app() -> FastAPI:
     # Serve the built frontend when available (production build via `npm run build`)
     _FRONTEND_DIST = Path(__file__).resolve().parent.parent.parent / "frontend" / "dist"
     if _FRONTEND_DIST.exists():
-        from fastapi.staticfiles import StaticFiles
-        from starlette.exceptions import HTTPException as StarletteHTTPException
-
-        class _SPAStaticFiles(StaticFiles):
-            """Serve index.html for client-side routes (React Router)."""
-
-            async def get_response(self, path: str, scope):
-                try:
-                    return await super().get_response(path, scope)
-                except StarletteHTTPException as exc:
-                    if exc.status_code == 404:
-                        return await super().get_response("index.html", scope)
-                    raise
-
         app.mount(
             "/",
             _SPAStaticFiles(directory=str(_FRONTEND_DIST), html=True),

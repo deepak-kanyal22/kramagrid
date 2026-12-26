@@ -189,16 +189,24 @@ def test_get_version_returns_snapshot_content():
     assert storage.get_version("sched1", 2) is None
 
 
-def test_restore_version_creates_new_draft_version():
+def test_restore_version_creates_new_version_preserving_status():
     storage.save_schedule(make_tt(version=1, name="First"))
     storage.save_schedule(make_tt(version=2, name="Second", status="published"))
     restored = storage.restore_version("sched1", 1)
     assert restored is not None
     assert restored.name == "First"
     assert restored.version == 3
-    assert restored.status == "draft"
+    # Restoring a live timetable keeps it live; drafts stay drafts.
+    assert restored.status == "published"
     versions = {v["version"] for v in storage.list_versions("sched1")}
     assert {1, 2}.issubset(versions)
+
+
+def test_restore_version_keeps_draft_status_draft():
+    storage.save_schedule(make_tt(version=1, name="First"))
+    storage.save_schedule(make_tt(version=2, name="Second", status="draft"))
+    restored = storage.restore_version("sched1", 1)
+    assert restored is not None and restored.status == "draft"
 
 
 def test_restore_unknown_version_returns_none():

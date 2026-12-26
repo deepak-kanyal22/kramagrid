@@ -31,7 +31,7 @@ from .models import (
 )
 from .scorer import compute_metrics
 from .substitutes import suggest_substitutes
-from .suggest import find_valid_placements
+from .suggest import candidate_rooms, find_valid_placements
 from .solver import (
     PROFILE_LABELS,
     PROFILE_ORDER,
@@ -77,7 +77,8 @@ class MoveRequest(BaseModel):
     assignment_id: str
     day: str
     period: int = Field(ge=1)
-    room_id: str
+    # Omit to let the server pick the first valid eligible room.
+    room_id: str | None = None
     resolve: bool = False
     time_limit: float = Field(default=2.0, ge=0.5, le=60.0)
 
@@ -486,6 +487,45 @@ def schedule_view(
 # ---------------------------------------------------------------------------
 
 
+def _apply_move(
+    assignments: list[Assignment],
+    target: Assignment,
+    day: str,
+    period: int,
+    room_id: str,
+    room_name: str,
+) -> None:
+    """Apply one validated move in place (elective options move together)."""
+    if target.source == "elective":
+        # all options of the basket session move to the new time together;
+        # only the targeted option changes room.
+        for a in assignments:
+            if (
+                a.source == "elective"
+                and a.basket_id == target.basket_id
+                and a.session_index == target.session_index
+            ):
+                a.day = day
+                a.period = period
+    else:
+        target.day = day
+        target.period = period
+    target.room_id = room_id
+    target.room_name = room_name
+
+
+def _auto_room_ids(ds: CollegeDataset, target: Assignment) -> list[str]:
+    """Eligible rooms for an automatic move, preferring the current room."""
+    candidates = candidate_rooms(ds, target.id)
+    ordered: list[str] = []
+    if target.room_id and any(r.id == target.room_id for r in candidates):
+        ordered.append(target.room_id)
+    for room in candidates:
+        if room.id not in ordered:
+            ordered.append(room.id)
+    return ordered
+
+
 @router.post(
     "/schedules/{schedule_id}/move",
     response_model=MoveResponse,
@@ -495,8 +535,7 @@ def move_assignment(schedule_id: str, req: MoveRequest) -> MoveResponse:
     tt = _get_or_404(schedule_id)
     ds = _dataset_for(tt)
     snapshot = tt.dataset if tt.dataset is not None else ds.model_copy(deep=True)
-    assignments = [a.model_copy(deep=True) for a in tt.assignments]
-    idx = next((i for i, a in enumerate(assignments) if a.id == req.assignment_id), None)
+    idx = next((i for i, a in enumerate(tt.assignments) if a.id == req.assignment_id), None)
     if idx is None:
         raise HTTPException(status_code=404, detail=f"Assignment '{req.assignment_id}' not found")
 
@@ -508,10 +547,10 @@ def move_assignment(schedule_id: str, req: MoveRequest) -> MoveResponse:
             detail=f"Period must be between 1 and {ds.grid.periods_per_day}",
         )
     rooms_by_id = {r.id: r for r in ds.rooms}
-    if req.room_id not in rooms_by_id:
+    if req.room_id is not None and req.room_id not in rooms_by_id:
         raise HTTPException(status_code=400, detail=f"Unknown room '{req.room_id}'")
 
-    target = assignments[idx]
+    target = tt.assignments[idx]
     if target.source == "fixed":
         raise HTTPException(
             status_code=400,
@@ -525,7 +564,16 @@ def move_assignment(schedule_id: str, req: MoveRequest) -> MoveResponse:
 
     # ---- resolve mode: pin the moved lecture and re-schedule around it ----
     if req.resolve:
-        pin = {req.assignment_id: (req.day, req.period, req.room_id)}
+        room_id = req.room_id
+        if room_id is None:
+            candidates = _auto_room_ids(ds, target)
+            if not candidates:
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"No eligible room for '{target.subject}'",
+                )
+            room_id = candidates[0]
+        pin = {req.assignment_id: (req.day, req.period, room_id)}
         try:
             with solver_slot():
                 solver = TimetableSolver(
@@ -537,8 +585,11 @@ def move_assignment(schedule_id: str, req: MoveRequest) -> MoveResponse:
         except SolverError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
         resolved.id = tt.id
+        resolved.name = tt.name
         resolved.version = tt.version + 1
-        resolved.status = "draft"
+        # A verified edit keeps the timetable's current publication state, so
+        # editing a published timetable never silently unpublishes it.
+        resolved.status = tt.status
         resolved.created_at = datetime.now(timezone.utc).isoformat()
         resolved.dataset = snapshot.model_copy(deep=True)
         violations = verify_timetable(ds, resolved.assignments)
@@ -548,37 +599,35 @@ def move_assignment(schedule_id: str, req: MoveRequest) -> MoveResponse:
         return MoveResponse(valid=True, violations=[], schedule=resolved)
 
     # ---- validate-only mode: apply the edit and verify it -----------------
-    if target.source == "elective":
-        # all options of the basket session move to the new time together
-        for a in assignments:
-            if (
-                a.source == "elective"
-                and a.basket_id == target.basket_id
-                and a.session_index == target.session_index
-            ):
-                a.day = req.day
-                a.period = req.period
-        target.room_id = req.room_id
-        target.room_name = rooms_by_id[req.room_id].name
-    else:
-        target.day = req.day
-        target.period = req.period
-        target.room_id = req.room_id
-        target.room_name = rooms_by_id[req.room_id].name
+    # Without an explicit room the server tries the eligible rooms itself and
+    # answers with one response, so the UI never has to probe room by room.
+    room_ids = [req.room_id] if req.room_id is not None else _auto_room_ids(ds, target)
+    if not room_ids:
+        raise HTTPException(
+            status_code=400,
+            detail=f"No eligible room for '{target.subject}'",
+        )
 
-    violations = verify_timetable(ds, assignments)
-    if violations:
-        return MoveResponse(valid=False, violations=violations, schedule=None)
+    last_violations: list[Violation] = []
+    for room_id in room_ids:
+        assignments = [a.model_copy(deep=True) for a in tt.assignments]
+        moved_target = assignments[idx]
+        _apply_move(assignments, moved_target, req.day, req.period, room_id, rooms_by_id[room_id].name)
+        violations = verify_timetable(ds, assignments)
+        if violations:
+            last_violations = violations
+            continue
 
-    updated = tt.model_copy(deep=True)
-    updated.assignments = assignments
-    updated.metrics = compute_metrics(ds, assignments)
-    updated.dataset = snapshot.model_copy(deep=True)
-    updated.version = tt.version + 1
-    updated.status = "draft"
-    updated.created_at = datetime.now(timezone.utc).isoformat()
-    storage.save_schedule(updated)
-    return MoveResponse(valid=True, violations=[], schedule=updated)
+        updated = tt.model_copy(deep=True)
+        updated.assignments = assignments
+        updated.metrics = compute_metrics(ds, assignments)
+        updated.dataset = snapshot.model_copy(deep=True)
+        updated.version = tt.version + 1
+        updated.created_at = datetime.now(timezone.utc).isoformat()
+        storage.save_schedule(updated)
+        return MoveResponse(valid=True, violations=[], schedule=updated)
+
+    return MoveResponse(valid=False, violations=last_violations, schedule=None)
 
 
 # ---------------------------------------------------------------------------

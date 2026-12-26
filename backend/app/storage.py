@@ -340,7 +340,7 @@ def get_version(schedule_id: str, version: int) -> Timetable | None:
 
 
 def restore_version(schedule_id: str, version: int) -> Timetable | None:
-    """Roll a schedule back to an earlier snapshot as a new draft version."""
+    """Roll a schedule back as a new version, keeping its draft/published state."""
     with _db() as conn:
         old = conn.execute(
             "SELECT * FROM schedule_versions WHERE schedule_id = ? AND version = ?",
@@ -358,7 +358,7 @@ def restore_version(schedule_id: str, version: int) -> Timetable | None:
         conn.execute(
             """
             UPDATE schedules SET
-                name = ?, profile = ?, created_at = ?, status = 'draft', version = ?,
+                name = ?, profile = ?, created_at = ?, status = ?, version = ?,
                 score = ?, metrics_json = ?, assignments_json = ?, dataset_json = ?
             WHERE id = ?
             """,
@@ -366,6 +366,7 @@ def restore_version(schedule_id: str, version: int) -> Timetable | None:
                 old["name"],
                 old["profile"],
                 _now(),
+                current["status"],
                 new_version,
                 old["score"],
                 old["metrics_json"],
