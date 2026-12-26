@@ -72,18 +72,30 @@ NEP-2020-aligned timetable platform. KramaGrid addresses both with one product.
 - **Independent verifier** checks every output (and any manual move) against all hard rules.
 
 ### Web app
-- **Dashboard** — dataset stats, feasibility pre-check, published timetable, pipeline overview.
-- **Generate** — one click produces 3 scored variants with a side-by-side comparison table.
-- **Timetable viewer** — week grid filterable by Division, Faculty, Room or Elective basket;
-  colour-coded lectures, 2-period labs, elective baskets and fixed classes.
-- **Drag-and-drop editor** — drop a class onto an empty slot, or click a class to highlight every
-  valid placement in green ("Where can this go?"). Enable *Re-solve* to pin the moved class and
-  let CP-SAT rebuild the rest around it.
+- **App shell** — icon sidebar navigation (hamburger menu on mobile), skip link, API-token dialog,
+  toast notifications, skeleton loaders, keyboard-accessible controls, reduced-motion support and
+  print-friendly layouts.
+- **Dashboard** — hero panel with the live timetable and score ring, dataset/feasibility stat cards,
+  demand-vs-capacity bars, quick actions and pipeline overview.
+- **Generate** — one click produces 3 scored variants; a live progress panel shows elapsed time
+  while CP-SAT solves, followed by ranked variant cards and a comparison table that highlights the
+  best value in every metric row.
+- **Schedules** — summary strip and searchable, status-filterable list with counts; publish and
+  delete actions report through toasts.
+- **Dataset** — feasibility banner, summary stat cards and tabbed tables for the dataset with
+  per-tab search, row counts and reset/revalidate actions.
+- **Timetable viewer & editor** — week grid filterable by Division, Faculty, Room or Elective basket;
+  colour-coded lectures, 2-period labs, elective baskets and fixed classes; drag-and-drop or
+  keyboard moves, *where can this go?* placement highlighting and a *Re-solve* switch that pins the
+  moved class and lets CP-SAT rebuild the rest around it.
 - **Substitute suggestions** — pick any class on a faculty timetable to see qualified, free
   colleagues who can cover it.
-- **Version history** — every edit snapshots the previous version; restore any snapshot.
-- **Publish** — one live timetable; students get a mobile-friendly view.
-- **Exports** — Excel workbook (division sheets, faculty loads, all blocks), CSV, print/PDF layout.
+- **Version history** — every edit snapshots the previous version; restore any snapshot from the
+  history panel.
+- **Student view** — mobile-first timetable with day chips and class counts, day cards with time,
+  faculty and room details, elective option cards and a clear draft-preview notice.
+- **Publish & exports** — one live timetable; Excel workbook (division sheets, faculty loads, all
+  blocks), CSV and print/PDF layout.
 
 ## How it works
 
@@ -150,7 +162,7 @@ kramagrid/
 ├── frontend/
 │   └── src/
 │       ├── api.ts / types.ts / helpers.ts / hooks.ts
-│       ├── components/      # MetricsGrid, TimetableGrid
+│       ├── components/      # Icons, Toast, PageHeader, StatCard, Skeleton, TimetableGrid, MetricsGrid
 │       └── pages/           # Dashboard, Generate, Schedule, Schedules, Data, Student
 └── docs/                    # architecture, API reference, demo script
 ```
