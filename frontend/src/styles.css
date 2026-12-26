@@ -2461,3 +2461,476 @@ select {
     padding: 14px;
   }
 }
+
+/* ============================================================
+   Step 2 — generate, schedules & dataset pages
+   ============================================================ */
+
+/* ---------- generate page ---------- */
+
+.gen-panel .gen-copy {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-width: 0;
+}
+
+.gen-icon {
+  width: 46px;
+  height: 46px;
+  border-radius: 13px;
+}
+
+.gen-controls {
+  align-items: flex-end;
+}
+
+.gen-btn {
+  padding: 10px 18px;
+}
+
+.gen-running {
+  padding: 20px;
+}
+
+.gen-running-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.progress-track {
+  height: 8px;
+  border-radius: 999px;
+  background: var(--bg-2);
+  border: 1px solid var(--border);
+  overflow: hidden;
+}
+
+.progress-track > span {
+  position: relative;
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, var(--accent), var(--accent-2));
+  transition: width 0.3s linear;
+  overflow: hidden;
+}
+
+.progress-track > span::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.4), transparent);
+  animation: progressSweep 1.2s linear infinite;
+}
+
+@keyframes progressSweep {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(100%);
+  }
+}
+
+.gen-steps {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+  gap: 10px;
+}
+
+.gen-step {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--bg-2);
+  border: 1px solid var(--border);
+  font-size: 0.8rem;
+}
+
+.gen-step-icon {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  flex: none;
+  border-radius: 8px;
+  color: var(--accent);
+  background: var(--accent-soft);
+  border: 1px solid rgba(79, 156, 249, 0.25);
+}
+
+.gen-step b {
+  display: block;
+  font-size: 0.84rem;
+}
+
+.gen-step div span {
+  color: var(--muted);
+}
+
+.variant-skeleton {
+  pointer-events: none;
+}
+
+.result-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 12px 14px;
+  border-radius: 12px;
+  border: 1px solid rgba(52, 211, 153, 0.28);
+  background: linear-gradient(90deg, rgba(52, 211, 153, 0.1), rgba(79, 156, 249, 0.06));
+}
+
+.result-note {
+  font-size: 0.84rem;
+}
+
+.variant-card .variant-top {
+  align-items: center;
+}
+
+.variant-title {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.variant-icon {
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+}
+
+.variant-title h3 {
+  margin-bottom: 1px;
+}
+
+.variant-title .mono {
+  font-size: 0.68rem;
+}
+
+.variant-card .variant-desc {
+  min-height: 0;
+  flex: 1;
+}
+
+.variant-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.variant-foot {
+  justify-content: space-between;
+  margin-top: auto;
+}
+
+.variant-rank {
+  font-size: 0.78rem;
+}
+
+.compare-table th:not(:first-child),
+.compare-table td:not(:first-child) {
+  text-align: center;
+}
+
+.compare-table td:first-child {
+  color: var(--muted);
+}
+
+.compare-table td.cell-best {
+  color: var(--success);
+  font-weight: 700;
+  background: rgba(52, 211, 153, 0.08);
+}
+
+.compare-table td.cell-best .icon {
+  margin-left: 5px;
+  vertical-align: -2px;
+}
+
+.compare-table tbody tr:hover td.cell-best {
+  background: rgba(52, 211, 153, 0.13);
+}
+
+/* ---------- filter bar & search ---------- */
+
+.filter-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 10px 12px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+}
+
+.search-box {
+  position: relative;
+  display: flex;
+  align-items: center;
+  flex: 1 1 260px;
+  max-width: 400px;
+}
+
+.search-box > .icon {
+  position: absolute;
+  left: 12px;
+  color: var(--faint);
+  pointer-events: none;
+}
+
+.search-box input {
+  width: 100%;
+  padding: 9px 34px 9px 36px;
+  border-radius: 10px;
+  border: 1px solid var(--border-strong);
+  background: var(--bg-2);
+  color: var(--text);
+  font: inherit;
+  font-size: 0.88rem;
+}
+
+.search-box input::placeholder {
+  color: var(--faint);
+}
+
+.search-box input:focus {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+
+.search-box input::-webkit-search-cancel-button {
+  display: none;
+}
+
+.search-clear {
+  position: absolute;
+  right: 8px;
+  display: grid;
+  place-items: center;
+  padding: 4px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--faint);
+  cursor: pointer;
+}
+
+.search-clear:hover {
+  color: var(--text);
+  background: var(--surface-2);
+}
+
+.filter-note {
+  font-size: 0.8rem;
+  white-space: nowrap;
+}
+
+.segmented button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+
+.segmented button:hover {
+  color: var(--text);
+}
+
+.seg-count {
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.07);
+  color: var(--muted);
+  font-size: 0.7rem;
+  font-weight: 700;
+}
+
+.segmented button.active .seg-count {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+/* ---------- schedules page ---------- */
+
+.summary-strip {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+  gap: 12px;
+}
+
+.summary-pill {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  padding: 12px 14px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  transition: border-color 0.16s ease, transform 0.16s ease;
+}
+
+.summary-pill:hover {
+  border-color: var(--border-strong);
+  transform: translateY(-1px);
+}
+
+.summary-icon {
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+}
+
+.summary-pill b {
+  display: block;
+  font-size: 1.18rem;
+  line-height: 1.15;
+  font-weight: 800;
+  letter-spacing: -0.01em;
+}
+
+.summary-pill div > span {
+  display: block;
+  font-size: 0.76rem;
+  color: var(--muted);
+}
+
+.schedules-table td {
+  vertical-align: middle;
+}
+
+.sched-link {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--text);
+}
+
+.sched-link:hover {
+  text-decoration: none;
+}
+
+.sched-link:hover b {
+  color: var(--accent);
+}
+
+.sched-link-icon {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  flex: none;
+  border-radius: 9px;
+  color: var(--accent);
+  background: var(--accent-soft);
+  border: 1px solid rgba(79, 156, 249, 0.25);
+}
+
+.sched-link > span:last-child {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.3;
+}
+
+.sched-link .mono {
+  font-size: 0.68rem;
+}
+
+.score-inline {
+  font-size: 1.05rem;
+  font-weight: 800;
+  letter-spacing: -0.01em;
+}
+
+.schedules-table .table-actions {
+  gap: 6px;
+  flex-wrap: nowrap;
+}
+
+/* ---------- dataset tabs ---------- */
+
+.tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+
+.tab:hover {
+  color: var(--text);
+  border-color: var(--border-strong);
+}
+
+.tab-count {
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--muted);
+  font-size: 0.7rem;
+  font-weight: 700;
+}
+
+.tab.active .tab-count {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+/* ---------- step 2: responsive ---------- */
+
+@media (max-width: 720px) {
+  .gen-panel .gen-copy {
+    align-items: flex-start;
+  }
+
+  .gen-controls {
+    width: 100%;
+    justify-content: space-between;
+    align-items: flex-end;
+  }
+
+  .gen-controls .field {
+    flex: 1;
+  }
+
+  .gen-controls .field select {
+    min-width: 0;
+    width: 100%;
+  }
+
+  .summary-strip {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .filter-bar {
+    padding: 10px;
+  }
+
+  .search-box {
+    max-width: none;
+    flex-basis: 100%;
+  }
+
+  .filter-bar .segmented {
+    max-width: 100%;
+    overflow-x: auto;
+  }
+
+  .schedules-table .table-actions {
+    flex-wrap: wrap;
+  }
+}
