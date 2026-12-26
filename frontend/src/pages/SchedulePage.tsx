@@ -14,12 +14,12 @@ import {
   whereCanThisGo,
 } from '../api';
 import { Icon } from '../components/Icons';
+import ConfirmDialog from '../components/ConfirmDialog';
 import MetricsGrid from '../components/MetricsGrid';
 import { SkeletonLine } from '../components/Skeleton';
 import TimetableGrid from '../components/TimetableGrid';
 import { useToast } from '../components/Toast';
 import {
-  eligibleRoomsForAssignment,
   filterAssignments,
   formatDate,
   kindLabel,
@@ -31,6 +31,7 @@ import { useDataset } from '../hooks';
 import type {
   Assignment,
   MoveResponse,
+  Placement,
   SubstituteResponse,
   Timetable,
   VersionSummary,
@@ -87,9 +88,18 @@ export default function SchedulePage() {
   const [suggest, setSuggest] = useState<{
     selected: Assignment;
     slots: Set<string>;
-    rooms: Map<string, string>;
+    placements: Map<string, Placement[]>;
+  } | null>(null);
+  const [slotChoice, setSlotChoice] = useState<{
+    day: string;
+    period: number;
+    rooms: Placement[];
   } | null>(null);
   const [suggestBusy, setSuggestBusy] = useState(false);
+  const [confirm, setConfirm] = useState<
+    { kind: 'rollback'; version: number } | { kind: 'delete' } | null
+  >(null);
+  const [confirmBusy, setConfirmBusy] = useState(false);
   const [versions, setVersions] = useState<VersionSummary[] | null>(null);
   const [versionsBusy, setVersionsBusy] = useState(false);
   const [subsFor, setSubsFor] = useState<string | null>(null);
@@ -108,6 +118,8 @@ export default function SchedulePage() {
     setSchedule(null);
     setViolations([]);
     setSuggest(null);
+    setSlotChoice(null);
+    setConfirm(null);
     setVersions(null);
     setSubsResult(null);
     setSubsError(null);
@@ -143,6 +155,7 @@ export default function SchedulePage() {
 
   useEffect(() => {
     setSuggest(null);
+    setSlotChoice(null);
     setSubsResult(null);
     setSubsError(null);
   }, [viewBy, target]);
@@ -180,34 +193,30 @@ export default function SchedulePage() {
     period: number,
     roomHint?: string,
   ) {
-    if (!id || !dataset || busy) return;
+    if (!id || busy) return;
     setBusy(true);
     setViolations([]);
     setSuggest(null);
+    setSlotChoice(null);
     try {
+      // Let the server pick/validate the room in one request unless the user
+      // explicitly chose one (room chooser for a slot with several options).
+      const payload = {
+        assignment_id: primary.id,
+        day,
+        period,
+        ...(roomHint ? { room_id: roomHint } : {}),
+      };
+
       if (primary.source === 'elective') {
-        const resp = await moveAssignment(id, {
-          assignment_id: primary.id,
-          day,
-          period,
-          room_id: roomHint ?? primary.room_id ?? '',
-          resolve: false,
-        });
+        const resp = await moveAssignment(id, { ...payload, resolve: false });
         applyResponse(resp, `Moved "${primary.subject}" to ${day} period ${period}`);
         return;
       }
 
-      const rooms = eligibleRoomsForAssignment(dataset, primary);
       if (resolve) {
-        const roomId =
-          primary.room_id && rooms.some((r) => r.id === primary.room_id)
-            ? primary.room_id
-            : rooms[0]?.id ?? primary.room_id ?? '';
         const resp = await moveAssignment(id, {
-          assignment_id: primary.id,
-          day,
-          period,
-          room_id: roomId,
+          ...payload,
           resolve: true,
           time_limit: 2,
         });
@@ -218,28 +227,13 @@ export default function SchedulePage() {
         return;
       }
 
-      const ordered: string[] = [];
-      if (roomHint) ordered.push(roomHint);
-      if (primary.room_id && !ordered.includes(primary.room_id)) ordered.push(primary.room_id);
-      for (const r of rooms) if (!ordered.includes(r.id)) ordered.push(r.id);
-      if (ordered.length === 0) ordered.push(primary.room_id ?? '');
-
-      let last: MoveResponse | null = null;
-      for (const roomId of ordered) {
-        const resp = await moveAssignment(id, {
-          assignment_id: primary.id,
-          day,
-          period,
-          room_id: roomId,
-          resolve: false,
-        });
-        last = resp;
-        if (resp.valid && resp.schedule) {
-          applyResponse(resp, `Moved "${primary.subject}" to ${day} period ${period} (room ${roomId})`);
-          return;
-        }
-      }
-      if (last) applyResponse(last, `Could not move "${primary.subject}" to ${day} period ${period}`);
+      const resp = await moveAssignment(id, { ...payload, resolve: false });
+      applyResponse(
+        resp,
+        `Moved "${primary.subject}" to ${day} period ${period}${
+          roomHint ? ` (room ${roomHint})` : ''
+        }`,
+      );
     } catch (e) {
       if (e instanceof ApiError) notify(e.message, 'error');
       else notify(e instanceof Error ? e.message : 'Move failed', 'error');
@@ -252,19 +246,23 @@ export default function SchedulePage() {
     if (!id) return;
     if (suggest && suggest.selected.id === primary.id) {
       setSuggest(null);
+      setSlotChoice(null);
       return;
     }
     setSuggestBusy(true);
     try {
       const res = await whereCanThisGo(id, primary.id);
       const slots = new Set<string>();
-      const rooms = new Map<string, string>();
+      const placements = new Map<string, Placement[]>();
       for (const p of res.placements) {
         const key = `${p.day}|${p.period}`;
         slots.add(key);
-        if (!rooms.has(key)) rooms.set(key, p.room_id);
+        const list = placements.get(key) ?? [];
+        if (!list.some((x) => x.room_id === p.room_id)) list.push(p);
+        placements.set(key, list);
       }
-      setSuggest({ selected: primary, slots, rooms });
+      setSuggest({ selected: primary, slots, placements });
+      setSlotChoice(null);
       if (res.placements.length === 0) {
         notify(`No valid alternative slots found for "${primary.subject}".`, 'warning');
       }
@@ -276,11 +274,20 @@ export default function SchedulePage() {
   }
 
   function handlePickSlot(day: string, period: number) {
-    if (!suggest) return;
-    const room = suggest.rooms.get(`${day}|${period}`);
-    const primary = suggest.selected;
-    setSuggest(null);
-    void handleMove(primary, day, period, room);
+    if (!suggest || busy) return;
+    const rooms = suggest.placements.get(`${day}|${period}`) ?? [];
+    if (rooms.length === 0) {
+      notify('No valid room is free at that slot.', 'warning');
+      return;
+    }
+    if (rooms.length === 1) {
+      const primary = suggest.selected;
+      setSuggest(null);
+      setSlotChoice(null);
+      void handleMove(primary, day, period, rooms[0].room_id);
+      return;
+    }
+    setSlotChoice({ day, period, rooms });
   }
 
   async function loadVersions() {
@@ -306,23 +313,7 @@ export default function SchedulePage() {
 
   async function handleRollback(version: number) {
     if (!id) return;
-    if (
-      !window.confirm(
-        `Restore version ${version}? The current state is kept in history as a snapshot.`,
-      )
-    ) {
-      return;
-    }
-    try {
-      const restored = await rollbackVersion(id, version);
-      setSchedule(restored);
-      setVerification({ checked: true, valid: true, violations: [] });
-      setViolations([]);
-      notify(`Restored version ${version} — saved as new version ${restored.version}.`, 'success');
-      await loadVersions();
-    } catch (e) {
-      notify(e instanceof Error ? e.message : 'Rollback failed', 'error');
-    }
+    setConfirm({ kind: 'rollback', version });
   }
 
   const facultyClasses = useMemo(() => {
@@ -398,13 +389,41 @@ export default function SchedulePage() {
 
   async function handleDelete() {
     if (!id) return;
-    if (!window.confirm(`Delete "${schedule?.name ?? 'this schedule'}" permanently?`)) return;
+    setConfirm({ kind: 'delete' });
+  }
+
+  async function handleConfirm() {
+    if (!id || !confirm || confirmBusy) return;
+    setConfirmBusy(true);
     try {
-      await deleteSchedule(id);
-      notify(`Deleted "${schedule?.name ?? 'schedule'}".`, 'success');
-      navigate('/schedules');
+      if (confirm.kind === 'rollback') {
+        const version = confirm.version;
+        const restored = await rollbackVersion(id, version);
+        setSchedule(restored);
+        setVerification({ checked: true, valid: true, violations: [] });
+        setViolations([]);
+        setSuggest(null);
+        setSlotChoice(null);
+        notify(`Restored version ${version} — saved as new version ${restored.version}.`, 'success');
+        await loadVersions();
+      } else {
+        const name = schedule?.name ?? 'schedule';
+        await deleteSchedule(id);
+        notify(`Deleted "${name}".`, 'success');
+        navigate('/schedules');
+      }
+      setConfirm(null);
     } catch (e) {
-      notify(e instanceof Error ? e.message : 'Delete failed', 'error');
+      notify(
+        e instanceof Error
+          ? e.message
+          : confirm.kind === 'rollback'
+            ? 'Rollback failed'
+            : 'Delete failed',
+        'error',
+      );
+    } finally {
+      setConfirmBusy(false);
     }
   }
 
@@ -552,8 +571,9 @@ export default function SchedulePage() {
                 <Icon name="history" size={17} /> Version history
               </h3>
               <p>
-                Every edit snapshots the previous version. Restoring a snapshot creates a new draft
-                version, so nothing is ever lost.
+                Every edit snapshots the previous version. Restoring a snapshot creates a new
+                version and keeps the timetable&apos;s current draft or published state, so nothing
+                is ever lost.
               </p>
             </div>
             <span className="badge badge-blue">Current: v{schedule.version}</span>
@@ -717,20 +737,65 @@ export default function SchedulePage() {
           </div>
         )}
 
-        {suggest && (
+        {slotChoice && suggest ? (
           <div className="alert alert-success mb-16 suggest-banner">
             <span className="suggest-icon">
               <Icon name="target" size={17} />
             </span>
             <span className="suggest-copy">
-              <b>{suggest.selected.subject}</b> — {suggest.slots.size} valid placement
-              {suggest.slots.size === 1 ? '' : 's'} found — free slots are highlighted in green.
-              Click one to move it there.
+              <b>{suggest.selected.subject}</b> → {slotChoice.day} period {slotChoice.period} —
+              several rooms fit. Choose one:
             </span>
-            <button type="button" className="btn btn-sm" onClick={() => setSuggest(null)}>
-              Cancel
-            </button>
+            <div className="suggest-rooms">
+              {slotChoice.rooms.map((room) => (
+                <button
+                  key={room.room_id}
+                  type="button"
+                  className="btn btn-sm"
+                  disabled={busy}
+                  onClick={() => {
+                    const primary = suggest.selected;
+                    const { day, period } = slotChoice;
+                    setSuggest(null);
+                    setSlotChoice(null);
+                    void handleMove(primary, day, period, room.room_id);
+                  }}
+                >
+                  {room.room_name ?? room.room_id}
+                </button>
+              ))}
+              <button
+                type="button"
+                className="btn btn-ghost btn-sm"
+                onClick={() => setSlotChoice(null)}
+              >
+                Back
+              </button>
+            </div>
           </div>
+        ) : (
+          suggest && (
+            <div className="alert alert-success mb-16 suggest-banner">
+              <span className="suggest-icon">
+                <Icon name="target" size={17} />
+              </span>
+              <span className="suggest-copy">
+                <b>{suggest.selected.subject}</b> — {suggest.slots.size} valid placement
+                {suggest.slots.size === 1 ? '' : 's'} found — free slots are highlighted in green.
+                Click one to move it there.
+              </span>
+              <button
+                type="button"
+                className="btn btn-sm"
+                onClick={() => {
+                  setSuggest(null);
+                  setSlotChoice(null);
+                }}
+              >
+                Cancel
+              </button>
+            </div>
+          )
         )}
 
         <TimetableGrid
@@ -892,6 +957,25 @@ export default function SchedulePage() {
           )}
         </div>
       )}
+
+      <ConfirmDialog
+        open={confirm !== null}
+        title={
+          confirm?.kind === 'delete' ? 'Delete schedule?' : `Restore version ${confirm?.version}?`
+        }
+        message={
+          confirm?.kind === 'delete'
+            ? `“${schedule.name}” and its version history will be permanently deleted. This cannot be undone.`
+            : `Restore version ${confirm?.version}? The current state is kept in history as a snapshot and the restored copy is saved as a new version.`
+        }
+        confirmLabel={confirm?.kind === 'delete' ? 'Delete schedule' : 'Restore version'}
+        tone="danger"
+        busy={confirmBusy}
+        onCancel={() => {
+          if (!confirmBusy) setConfirm(null);
+        }}
+        onConfirm={() => void handleConfirm()}
+      />
     </div>
   );
 }

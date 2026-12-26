@@ -3,6 +3,7 @@ import { Link, NavLink, Route, Routes, useLocation } from 'react-router-dom';
 import { AUTH_REQUIRED_EVENT, getApiToken, setApiToken } from './api';
 import { Icon, type IconName } from './components/Icons';
 import { ToastProvider } from './components/Toast';
+import { useFocusTrap } from './hooks';
 import DashboardPage from './pages/DashboardPage';
 import DataPage from './pages/DataPage';
 import GeneratePage from './pages/GeneratePage';
@@ -47,6 +48,7 @@ function AppShell() {
   const [tokenDraft, setTokenDraft] = useState('');
   const [tokenOpen, setTokenOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
+  const tokenDialogRef = useFocusTrap<HTMLDivElement>(tokenOpen, () => setTokenOpen(false));
 
   useEffect(() => {
     setMenuOpen(false);
@@ -60,15 +62,6 @@ function AppShell() {
     window.addEventListener(AUTH_REQUIRED_EVENT, onAuthRequired);
     return () => window.removeEventListener(AUTH_REQUIRED_EVENT, onAuthRequired);
   }, [token]);
-
-  useEffect(() => {
-    if (!tokenOpen) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setTokenOpen(false);
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [tokenOpen]);
 
   function openTokenDialog() {
     setTokenDraft(token);
@@ -153,10 +146,12 @@ function AppShell() {
           }}
         >
           <div
+            ref={tokenDialogRef}
             className="modal"
             role="dialog"
             aria-modal="true"
             aria-labelledby="api-token-title"
+            tabIndex={-1}
           >
             <div className="modal-head">
               <span className="modal-icon" aria-hidden>
@@ -177,7 +172,7 @@ function AppShell() {
               <span>Token</span>
               <input
                 type="password"
-                autoFocus
+                data-autofocus
                 value={tokenDraft}
                 onChange={(e) => setTokenDraft(e.target.value)}
                 placeholder="Enter API token"

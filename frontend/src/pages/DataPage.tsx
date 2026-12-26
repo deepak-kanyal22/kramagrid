@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { getDataset, resetDataset, validateDataset } from '../api';
+import ConfirmDialog from '../components/ConfirmDialog';
 import { Icon } from '../components/Icons';
 import PageHeader from '../components/PageHeader';
 import { SkeletonLine, SkeletonStats } from '../components/Skeleton';
@@ -35,6 +36,7 @@ export default function DataPage() {
   const [tab, setTab] = useState<TabId>('divisions');
   const [query, setQuery] = useState('');
   const [busy, setBusy] = useState(false);
+  const [confirmResetOpen, setConfirmResetOpen] = useState(false);
   const [revalidating, setRevalidating] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -70,13 +72,14 @@ export default function DataPage() {
   }
 
   async function handleReset() {
-    if (!window.confirm('Reset the active dataset to the seeded sample college?')) return;
+    if (busy) return;
     setBusy(true);
     try {
       const r = await resetDataset();
       setDataset(r.dataset);
       setReport(r.feasibility);
       notify('Dataset reset to the seeded sample college.', 'success');
+      setConfirmResetOpen(false);
     } catch (e) {
       notify(e instanceof Error ? e.message : 'Reset failed', 'error');
     } finally {
@@ -380,7 +383,11 @@ export default function DataPage() {
             <button className="btn" onClick={handleRevalidate} disabled={revalidating || busy}>
               <Icon name="refresh" size={15} /> {revalidating ? 'Validating…' : 'Re-validate'}
             </button>
-            <button className="btn" onClick={handleReset} disabled={busy || revalidating}>
+            <button
+              className="btn"
+              onClick={() => setConfirmResetOpen(true)}
+              disabled={busy || revalidating}
+            >
               <Icon name="history" size={15} /> Reset to seed
             </button>
           </>
@@ -610,6 +617,19 @@ export default function DataPage() {
           </table>
         )}
       </div>
+
+      <ConfirmDialog
+        open={confirmResetOpen}
+        title="Reset dataset to seed?"
+        message="This replaces the active dataset with the seeded sample college. Saved schedules keep their own dataset snapshots."
+        confirmLabel="Reset dataset"
+        tone="danger"
+        busy={busy}
+        onCancel={() => {
+          if (!busy) setConfirmResetOpen(false);
+        }}
+        onConfirm={() => void handleReset()}
+      />
     </div>
   );
 }

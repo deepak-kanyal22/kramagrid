@@ -121,7 +121,8 @@ export interface MovePayload {
   assignment_id: string;
   day: string;
   period: number;
-  room_id: string;
+  /** Omit to let the server choose the first valid eligible room. */
+  room_id?: string;
   resolve?: boolean;
   time_limit?: number;
 }
@@ -174,5 +175,6 @@ export async function downloadExport(scheduleId: string, kind: 'xlsx' | 'csv'): 
   document.body.appendChild(link);
   link.click();
   link.remove();
-  URL.revokeObjectURL(url);
+  // Defer revoking so Safari/Firefox can start the download first.
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 }

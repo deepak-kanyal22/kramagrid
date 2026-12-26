@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { deleteSchedule, listSchedules, publishSchedule } from '../api';
+import ConfirmDialog from '../components/ConfirmDialog';
 import { Icon } from '../components/Icons';
 import PageHeader from '../components/PageHeader';
 import { SkeletonLine } from '../components/Skeleton';
@@ -23,6 +24,8 @@ export default function SchedulesPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [pendingDelete, setPendingDelete] = useState<ScheduleSummary | null>(null);
+  const [deleteBusy, setDeleteBusy] = useState(false);
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState<StatusFilter>('all');
 
@@ -56,16 +59,24 @@ export default function SchedulesPage() {
     }
   }
 
-  async function handleDelete(s: ScheduleSummary) {
-    if (!window.confirm(`Delete "${s.name}" permanently?`)) return;
-    setBusyId(s.id);
+  function handleDelete(s: ScheduleSummary) {
+    setPendingDelete(s);
+  }
+
+  async function confirmDelete() {
+    if (!pendingDelete || deleteBusy) return;
+    const target = pendingDelete;
+    setDeleteBusy(true);
+    setBusyId(target.id);
     try {
-      await deleteSchedule(s.id);
-      notify(`Deleted "${s.name}".`, 'success');
+      await deleteSchedule(target.id);
+      notify(`Deleted "${target.name}".`, 'success');
       await load();
+      setPendingDelete(null);
     } catch (e) {
       notify(e instanceof Error ? e.message : 'Delete failed', 'error');
     } finally {
+      setDeleteBusy(false);
       setBusyId(null);
     }
   }
@@ -321,6 +332,23 @@ export default function SchedulesPage() {
           )}
         </>
       )}
+
+      <ConfirmDialog
+        open={pendingDelete !== null}
+        title="Delete schedule?"
+        message={
+          pendingDelete
+            ? `“${pendingDelete.name}” and its version history will be permanently deleted. This cannot be undone.`
+            : ''
+        }
+        confirmLabel="Delete schedule"
+        tone="danger"
+        busy={deleteBusy}
+        onCancel={() => {
+          if (!deleteBusy) setPendingDelete(null);
+        }}
+        onConfirm={() => void confirmDelete()}
+      />
     </div>
   );
 }
