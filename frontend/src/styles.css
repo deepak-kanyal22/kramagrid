@@ -2934,3 +2934,771 @@ select {
     flex-wrap: wrap;
   }
 }
+
+/* ============================================================
+   Step 3 — schedule editor, timetable grid & student view
+   ============================================================ */
+
+/* ---------- schedule header ---------- */
+
+.sched-hero {
+  position: relative;
+  overflow: hidden;
+  padding: 20px 22px;
+  border-radius: 18px;
+  border: 1px solid var(--border-strong);
+  background: linear-gradient(155deg, rgba(24, 39, 68, 0.92), rgba(14, 23, 40, 0.98));
+  box-shadow: var(--shadow);
+}
+
+.sched-hero::before {
+  content: '';
+  position: absolute;
+  top: -1px;
+  right: -1px;
+  width: 240px;
+  height: 200px;
+  background: radial-gradient(circle at top right, rgba(79, 156, 249, 0.22), transparent 68%);
+  pointer-events: none;
+}
+
+.sched-hero .sched-head {
+  position: relative;
+  margin-bottom: 0;
+  align-items: flex-start;
+}
+
+.breadcrumb {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 8px;
+  color: var(--muted);
+  font-size: 0.82rem;
+  font-weight: 500;
+}
+
+.breadcrumb:hover {
+  color: var(--text);
+  text-decoration: none;
+}
+
+.sched-title h1 {
+  font-size: clamp(1.4rem, 2.6vw, 1.85rem);
+  margin: 2px 0 9px;
+  line-height: 1.2;
+}
+
+.sched-meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.sched-id {
+  font-size: 0.75rem;
+  margin-left: 2px;
+}
+
+.sched-actions {
+  gap: 8px;
+}
+
+.card h3 .icon {
+  color: var(--accent);
+  margin-right: 4px;
+}
+
+/* ---------- timetable toolbar ---------- */
+
+.tt-toolbar {
+  align-items: center;
+}
+
+.tt-toolbar-left {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  min-width: 0;
+}
+
+.toolbar-field select {
+  min-width: 210px;
+  max-width: 320px;
+}
+
+.tt-view-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted);
+  font-size: 0.8rem;
+}
+
+.tt-view-meta .icon {
+  color: var(--faint);
+}
+
+.tt-busy {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+
+.tt-busy .spinner {
+  width: 15px;
+  height: 15px;
+  border-width: 2px;
+  border-color: rgba(255, 255, 255, 0.22);
+  border-top-color: currentColor;
+}
+
+.suggest-banner {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  justify-content: space-between;
+}
+
+.suggest-icon {
+  display: grid;
+  place-items: center;
+  flex: none;
+  color: var(--success);
+}
+
+.suggest-copy {
+  flex: 1;
+  min-width: 220px;
+}
+
+/* ---------- switch ---------- */
+
+.switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  cursor: pointer;
+  user-select: none;
+}
+
+.switch input {
+  position: absolute;
+  opacity: 0;
+  width: 1px;
+  height: 1px;
+}
+
+.switch-track {
+  position: relative;
+  width: 38px;
+  height: 22px;
+  flex: none;
+  border-radius: 999px;
+  background: var(--bg-2);
+  border: 1px solid var(--border-strong);
+  transition: background 0.18s ease, border-color 0.18s ease;
+}
+
+.switch-thumb {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--muted);
+  transition: transform 0.18s var(--ease), background 0.18s ease;
+}
+
+.switch input:checked + .switch-track {
+  background: linear-gradient(92deg, var(--accent), var(--accent-2));
+  border-color: transparent;
+}
+
+.switch input:checked + .switch-track .switch-thumb {
+  transform: translateX(16px);
+  background: #fff;
+}
+
+.switch input:focus-visible + .switch-track {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.switch-copy {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.3;
+}
+
+.switch-copy b {
+  font-size: 0.84rem;
+  color: var(--text);
+}
+
+.switch-copy span {
+  font-size: 0.72rem;
+  color: var(--muted);
+}
+
+/* ---------- timetable grid polish ---------- */
+
+.tt-wrap {
+  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.02);
+}
+
+table.tt td.tt-filled {
+  padding: 5px;
+}
+
+.block {
+  transition: transform 0.14s ease, box-shadow 0.14s ease, filter 0.14s ease;
+}
+
+.block[draggable='true']:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 8px 18px rgba(2, 8, 20, 0.35);
+  filter: brightness(1.08);
+}
+
+.block:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+.block .b-subject {
+  font-size: 0.8rem;
+  font-weight: 700;
+  line-height: 1.25;
+}
+
+.block .b-room {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.block .b-room .icon {
+  color: var(--faint);
+}
+
+.b-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  margin-top: auto;
+  padding-top: 3px;
+}
+
+.block .b-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: 0;
+}
+
+.b-dur {
+  font-size: 0.62rem;
+  color: var(--faint);
+  white-space: nowrap;
+}
+
+.opt-list {
+  margin-top: 3px;
+}
+
+.opt-list li {
+  margin-bottom: 1px;
+}
+
+.opt-list b {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.opt-list .faint {
+  font-size: 0.66rem;
+}
+
+table.tt td.tt-cell.can-go {
+  color: var(--success);
+}
+
+table.tt td.tt-cell.can-go .icon {
+  vertical-align: middle;
+}
+
+table.tt td.tt-cell.can-go:focus-visible {
+  outline-offset: -3px;
+}
+
+/* ---------- legend & help ---------- */
+
+.legend {
+  padding-top: 12px;
+  margin-top: 12px;
+  border-top: 1px dashed var(--border);
+}
+
+.tt-help {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  margin-top: 12px;
+  padding: 11px 13px;
+  border-radius: 10px;
+  background: var(--bg-2);
+  border: 1px solid var(--border);
+  color: var(--muted);
+  font-size: 0.8rem;
+  line-height: 1.5;
+}
+
+.tt-help .icon {
+  flex: none;
+  margin-top: 2px;
+  color: var(--accent);
+}
+
+/* ---------- student view ---------- */
+
+.student-wrap {
+  max-width: 620px;
+}
+
+.student-wrap .page-head {
+  margin-bottom: 16px;
+}
+
+.student-wrap .page-head h1 {
+  font-size: clamp(1.5rem, 5vw, 1.9rem);
+}
+
+.student-controls {
+  padding: 16px;
+}
+
+.student-controls-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 0.85fr) minmax(0, 1.15fr);
+  gap: 12px;
+}
+
+.student-controls .field {
+  min-width: 0;
+}
+
+.student-controls .field select {
+  min-width: 0;
+  width: 100%;
+}
+
+.field-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 600;
+}
+
+.field-label .icon {
+  color: var(--faint);
+}
+
+.student-no-sched {
+  display: flex;
+  align-items: center;
+  min-height: 40px;
+  font-size: 0.86rem;
+}
+
+.student-status-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px dashed var(--border);
+}
+
+.student-preview-note {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+
+.student-preview-note .icon {
+  flex: none;
+}
+
+.student-day-chips {
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+  padding-bottom: 8px;
+  margin-bottom: 10px;
+  scrollbar-width: none;
+}
+
+.student-day-chips::-webkit-scrollbar {
+  display: none;
+}
+
+.day-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 13px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--muted);
+  font: inherit;
+  font-size: 0.82rem;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+
+.day-chip:hover {
+  color: var(--text);
+  border-color: var(--border-strong);
+}
+
+.day-chip .chip-count {
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.08);
+  font-size: 0.68rem;
+  font-weight: 700;
+}
+
+.day-chip.active {
+  background: linear-gradient(92deg, var(--accent), var(--accent-2));
+  border-color: transparent;
+  color: #fff;
+  box-shadow: 0 6px 18px rgba(79, 156, 249, 0.28);
+}
+
+.day-chip.active .chip-count {
+  background: rgba(255, 255, 255, 0.24);
+}
+
+.day-chip.is-free:not(.active) {
+  opacity: 0.72;
+}
+
+.day-card {
+  padding: 16px 18px;
+  border-radius: 16px;
+  background: linear-gradient(180deg, var(--surface), rgba(14, 23, 40, 0.92));
+}
+
+.day-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding-bottom: 10px;
+}
+
+.day-card-head .faint {
+  font-size: 0.74rem;
+}
+
+.day-card h3 {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 0;
+  color: var(--text);
+  font-size: 0.9rem;
+  font-weight: 700;
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+.day-pill {
+  display: inline-grid;
+  place-items: center;
+  min-width: 44px;
+  padding: 4px 8px;
+  border-radius: 9px;
+  background: var(--accent-soft);
+  border: 1px solid rgba(79, 156, 249, 0.28);
+  color: var(--accent);
+  font-size: 0.76rem;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.student-row {
+  align-items: flex-start;
+  gap: 12px;
+  padding: 12px 0;
+}
+
+.student-row .time {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  min-width: 66px;
+  padding: 6px 8px;
+  border-radius: 10px;
+  background: var(--bg-2);
+  border: 1px solid var(--border);
+  color: var(--muted);
+  font-size: 0.68rem;
+  line-height: 1.3;
+  text-align: center;
+}
+
+.student-row .time b {
+  font-size: 0.84rem;
+  color: var(--text);
+}
+
+.student-row .time small {
+  font-size: 0.62rem;
+  margin-top: 1px;
+}
+
+.student-row .what {
+  flex: 1;
+  min-width: 0;
+}
+
+.student-row .what > b {
+  display: block;
+  font-size: 0.93rem;
+  line-height: 1.35;
+  margin-bottom: 4px;
+}
+
+.student-batch {
+  margin: 2px 0 2px;
+}
+
+.student-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  margin-top: 3px;
+  color: var(--muted);
+  font-size: 0.78rem;
+}
+
+.student-meta span {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: inherit;
+}
+
+.student-meta .icon {
+  color: var(--faint);
+}
+
+.student-options {
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 6px 0 0;
+  padding: 0;
+}
+
+.student-options li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 8px;
+  padding: 5px 9px;
+  border-radius: 8px;
+  background: var(--bg-2);
+  border: 1px solid var(--border);
+  font-size: 0.8rem;
+}
+
+.student-row .what .student-options li b {
+  display: inline;
+  font-size: 0.8rem;
+  margin-bottom: 0;
+  color: var(--text);
+}
+
+.student-row .what .student-options li span {
+  font-size: 0.72rem;
+  color: var(--muted);
+}
+
+.student-options li::before {
+  content: '';
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--warning);
+  flex: none;
+}
+
+/* ---------- misc polish ---------- */
+
+.metric {
+  transition: border-color 0.16s ease;
+}
+
+.metric:hover {
+  border-color: var(--border-strong);
+}
+
+/* ---------- step 3: responsive ---------- */
+
+@media (max-width: 720px) {
+  .sched-hero {
+    padding: 16px;
+    border-radius: 16px;
+  }
+
+  .sched-title h1 {
+    font-size: 1.4rem;
+  }
+
+  .sched-actions {
+    width: 100%;
+    gap: 7px;
+  }
+
+  .tt-toolbar-left {
+    width: 100%;
+    align-items: stretch;
+  }
+
+  .tt-toolbar-left .segmented {
+    width: 100%;
+  }
+
+  .tt-toolbar-left .segmented button {
+    flex: 1;
+    padding: 7px 8px;
+  }
+
+  .toolbar-field {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .toolbar-field select {
+    min-width: 0;
+    width: 100%;
+    max-width: none;
+  }
+
+  .tt-view-meta {
+    width: 100%;
+    padding-bottom: 0;
+  }
+
+  .student-controls-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .student-wrap .page-head h1 {
+    font-size: 1.55rem;
+  }
+
+  .day-card {
+    padding: 14px;
+  }
+
+  .student-row .time {
+    min-width: 58px;
+  }
+}
+
+/* ---------- reduced motion ---------- */
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* ---------- enhanced print layout ---------- */
+
+@media print {
+  .toast-stack,
+  .sched-actions,
+  .tt-toolbar,
+  .tt-help,
+  .legend,
+  .switch,
+  .breadcrumb,
+  .student-day-chips,
+  .student-options li::before {
+    display: none !important;
+  }
+
+  .sched-hero {
+    padding: 0 !important;
+    border: none !important;
+    border-radius: 0 !important;
+    box-shadow: none !important;
+    background: #fff !important;
+    overflow: visible !important;
+  }
+
+  .sched-hero::before {
+    display: none !important;
+  }
+
+  .sched-title h1 {
+    color: #111 !important;
+  }
+
+  .sched-meta .badge {
+    color: #111 !important;
+    border-color: #999 !important;
+    background: #f3f3f3 !important;
+  }
+
+  .sched-id {
+    color: #444 !important;
+  }
+
+  .tt-wrap {
+    overflow: visible !important;
+  }
+
+  .block .b-foot,
+  .block .b-tag,
+  .b-dur {
+    color: #333 !important;
+  }
+
+  .block .b-tag .icon,
+  .block .b-room .icon {
+    display: none !important;
+  }
+
+  .block .b-room {
+    color: #333 !important;
+  }
+
+  .opt-list b {
+    color: #111 !important;
+  }
+}

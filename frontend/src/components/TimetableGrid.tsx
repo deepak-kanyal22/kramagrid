@@ -1,6 +1,7 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useState, type KeyboardEvent } from 'react';
 import type { Assignment, Dataset } from '../types';
 import { kindLabel, periodTime } from '../helpers';
+import { Icon } from './Icons';
 
 interface Props {
   dataset: Dataset;
@@ -21,6 +22,13 @@ interface CellGroup {
   kind: string;
   duration: number;
   items: Assignment[];
+}
+
+function activateOnKey(e: KeyboardEvent<HTMLElement>, action: () => void) {
+  if (e.key === 'Enter' || e.key === ' ') {
+    e.preventDefault();
+    action();
+  }
 }
 
 export default function TimetableGrid({
@@ -144,6 +152,7 @@ export default function TimetableGrid({
     const kindClass = group.kind === 'elective' ? 'elective' : group.kind;
     const selected = !!selectedId && primary.id === selectedId;
     const selectable = editable && !busy && primary.source !== 'fixed' && !!onSelect;
+
     if (group.kind === 'elective') {
       return (
         <div
@@ -152,19 +161,32 @@ export default function TimetableGrid({
           onDragStart={(e) => handleDragStart(e, group)}
           onDragEnd={handleDragEnd}
           onClick={selectable ? () => onSelect?.(primary) : undefined}
-          title="Elective basket — all options run at the same time"
+          onKeyDown={
+            selectable ? (e) => activateOnKey(e, () => onSelect?.(primary)) : undefined
+          }
+          role={selectable ? 'button' : undefined}
+          tabIndex={selectable ? 0 : undefined}
+          aria-pressed={selectable ? selected : undefined}
+          title="Elective basket — all options run at the same time. Click to see valid slots."
         >
           <div className="b-subject">Elective — choose one</div>
           <ul className="opt-list">
             {group.items.map((a) => (
               <li key={a.id}>
-                {a.subject} <span className="faint">({a.room_id}, {a.faculty_name})</span>
+                <b>{a.subject}</b>{' '}
+                <span className="faint">
+                  ({a.room_id} · {a.faculty_name})
+                </span>
               </li>
             ))}
           </ul>
+          <div className="b-foot">
+            <span className="b-tag">Elective basket</span>
+          </div>
         </div>
       );
     }
+
     return (
       <div
         className={`block ${kindClass} ${selected ? 'selected' : ''}`}
@@ -172,18 +194,31 @@ export default function TimetableGrid({
         onDragStart={(e) => handleDragStart(e, group)}
         onDragEnd={handleDragEnd}
         onClick={selectable ? () => onSelect?.(primary) : undefined}
-        title={`${primary.subject} — ${primary.faculty_name ?? ''} (${primary.id})`}
+        onKeyDown={
+          selectable ? (e) => activateOnKey(e, () => onSelect?.(primary)) : undefined
+        }
+        role={selectable ? 'button' : undefined}
+        tabIndex={selectable ? 0 : undefined}
+        aria-pressed={selectable ? selected : undefined}
+        title={`${primary.subject} — ${primary.faculty_name ?? ''} (${primary.id})${
+          primary.source === 'fixed' ? ' · fixed, not editable' : ''
+        }`}
       >
         <div className="b-subject">{primary.subject}</div>
         <div className="b-meta">
           {primary.batch ? `Batch ${primary.batch} · ` : ''}
           {primary.faculty_name}
         </div>
-        <div className="b-meta">
-          {primary.room_id}
-          {primary.duration > 1 ? ` · ${primary.duration} periods` : ''}
+        <div className="b-meta b-room">
+          <Icon name="mapPin" size={11} /> {primary.room_id}
         </div>
-        <div className="b-tag">{kindLabel(primary.kind)}</div>
+        <div className="b-foot">
+          <span className="b-tag">
+            {primary.source === 'fixed' && <Icon name="lock" size={10} />}
+            {kindLabel(primary.kind)}
+          </span>
+          {primary.duration > 1 && <span className="b-dur">{primary.duration} periods</span>}
+        </div>
       </div>
     );
   }
@@ -191,6 +226,9 @@ export default function TimetableGrid({
   return (
     <div className="tt-wrap">
       <table className="tt">
+        <caption className="sr-only">
+          Weekly timetable — {days.length} days, {periods.length} periods per day
+        </caption>
         <thead>
           <tr>
             <th className="tt-corner">Period</th>
@@ -224,7 +262,7 @@ export default function TimetableGrid({
                   if (group) {
                     const span = spanFor(group.period, group.duration, periods.length, lunchAfter);
                     return (
-                      <td key={key} rowSpan={span} className="tt-cell">
+                      <td key={key} rowSpan={span} className="tt-cell tt-filled">
                         {renderBlock(group)}
                       </td>
                     );
@@ -242,8 +280,23 @@ export default function TimetableGrid({
                       onDragLeave={() => setDragOver((k) => (k === key ? null : k))}
                       onDrop={(e) => handleDrop(e, day, p)}
                       onClick={clickable ? () => onPickSlot?.(day, p) : undefined}
+                      onKeyDown={
+                        clickable
+                          ? (e) => activateOnKey(e, () => onPickSlot?.(day, p))
+                          : undefined
+                      }
+                      role={clickable ? 'button' : undefined}
+                      tabIndex={clickable ? 0 : undefined}
+                      aria-label={clickable ? `Move selected class to ${day} period ${p}` : undefined}
+                      title={clickable ? `Move here — ${day}, period ${p}` : undefined}
                     >
-                      {feasible ? '✓' : canDrop ? '+' : ''}
+                      {feasible ? (
+                        <Icon name="check" size={18} />
+                      ) : canDrop ? (
+                        '+'
+                      ) : (
+                        ''
+                      )}
                     </td>
                   );
                 })}

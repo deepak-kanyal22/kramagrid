@@ -13,8 +13,11 @@ import {
   verifySchedule,
   whereCanThisGo,
 } from '../api';
+import { Icon } from '../components/Icons';
 import MetricsGrid from '../components/MetricsGrid';
+import { SkeletonLine } from '../components/Skeleton';
 import TimetableGrid from '../components/TimetableGrid';
+import { useToast } from '../components/Toast';
 import {
   eligibleRoomsForAssignment,
   filterAssignments,
@@ -34,10 +37,40 @@ import type {
   Violation,
 } from '../types';
 
+const VIEW_OPTIONS: { id: ViewBy; label: string }[] = [
+  { id: 'division', label: 'Division' },
+  { id: 'faculty', label: 'Faculty' },
+  { id: 'room', label: 'Room' },
+  { id: 'basket', label: 'Basket' },
+];
+
+function ScheduleSkeleton() {
+  return (
+    <div className="stack" role="status" aria-live="polite">
+      <span className="sr-only">Loading schedule…</span>
+      <div className="card">
+        <SkeletonLine width={120} height={12} />
+        <SkeletonLine width="44%" height={30} style={{ marginTop: 14 }} />
+        <SkeletonLine width="62%" height={14} style={{ marginTop: 12 }} />
+        <SkeletonLine width="100%" height={34} style={{ marginTop: 16 }} />
+      </div>
+      <div className="card">
+        <SkeletonLine width={160} height={16} />
+        <SkeletonLine width="100%" height={78} style={{ marginTop: 14 }} />
+      </div>
+      <div className="card">
+        <SkeletonLine width={220} height={16} />
+        <SkeletonLine width="100%" height={420} style={{ marginTop: 16 }} />
+      </div>
+    </div>
+  );
+}
+
 export default function SchedulePage() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
-  const { dataset } = useDataset();
+  const { notify } = useToast();
+  const { dataset, loading: datasetLoading, error: datasetError } = useDataset();
 
   const [schedule, setSchedule] = useState<Timetable | null>(null);
   const [loading, setLoading] = useState(true);
@@ -49,6 +82,7 @@ export default function SchedulePage() {
 
   const [busy, setBusy] = useState(false);
   const [verifyBusy, setVerifyBusy] = useState(false);
+  const [publishBusy, setPublishBusy] = useState(false);
   const [exportBusy, setExportBusy] = useState<'xlsx' | 'csv' | null>(null);
   const [suggest, setSuggest] = useState<{
     selected: Assignment;
@@ -61,7 +95,6 @@ export default function SchedulePage() {
   const [subsFor, setSubsFor] = useState<string | null>(null);
   const [subsResult, setSubsResult] = useState<SubstituteResponse | null>(null);
   const [subsError, setSubsError] = useState<string | null>(null);
-  const [message, setMessage] = useState<string | null>(null);
   const [violations, setViolations] = useState<Violation[]>([]);
   const [verification, setVerification] = useState<{
     checked: boolean;
@@ -73,7 +106,6 @@ export default function SchedulePage() {
     if (!id) return;
     setLoading(true);
     setSchedule(null);
-    setMessage(null);
     setViolations([]);
     setSuggest(null);
     setVersions(null);
@@ -120,12 +152,14 @@ export default function SchedulePage() {
     return filterAssignments(schedule.assignments, viewBy, target);
   }, [schedule, viewBy, target]);
 
+  const selectedOption = options.find((o) => o.id === target);
+
   function applyResponse(resp: MoveResponse, label: string) {
     if (resp.valid && resp.schedule) {
       setSchedule(resp.schedule);
-      setMessage(`${label} — saved as version ${resp.schedule.version}.`);
       setViolations([]);
       setVerification({ checked: true, valid: true, violations: [] });
+      notify(`${label} — saved as version ${resp.schedule.version}.`, 'success');
       if (versions !== null && id) {
         listVersions(id)
           .then((r) => setVersions(r.versions))
@@ -133,7 +167,10 @@ export default function SchedulePage() {
       }
     } else {
       setViolations(resp.violations);
-      setMessage(`${label} — ${resp.violations.length} conflict(s) found.`);
+      notify(
+        `${label} — ${resp.violations.length} conflict${resp.violations.length === 1 ? '' : 's'} found.`,
+        'error',
+      );
     }
   }
 
@@ -145,7 +182,6 @@ export default function SchedulePage() {
   ) {
     if (!id || !dataset || busy) return;
     setBusy(true);
-    setMessage(null);
     setViolations([]);
     setSuggest(null);
     try {
@@ -205,8 +241,8 @@ export default function SchedulePage() {
       }
       if (last) applyResponse(last, `Could not move "${primary.subject}" to ${day} period ${period}`);
     } catch (e) {
-      if (e instanceof ApiError) setMessage(e.message);
-      else setMessage(e instanceof Error ? e.message : 'Move failed');
+      if (e instanceof ApiError) notify(e.message, 'error');
+      else notify(e instanceof Error ? e.message : 'Move failed', 'error');
     } finally {
       setBusy(false);
     }
@@ -219,7 +255,6 @@ export default function SchedulePage() {
       return;
     }
     setSuggestBusy(true);
-    setMessage(null);
     try {
       const res = await whereCanThisGo(id, primary.id);
       const slots = new Set<string>();
@@ -230,8 +265,11 @@ export default function SchedulePage() {
         if (!rooms.has(key)) rooms.set(key, p.room_id);
       }
       setSuggest({ selected: primary, slots, rooms });
+      if (res.placements.length === 0) {
+        notify(`No valid alternative slots found for "${primary.subject}".`, 'warning');
+      }
     } catch (e) {
-      setMessage(e instanceof Error ? e.message : 'Could not compute placements');
+      notify(e instanceof Error ? e.message : 'Could not compute placements', 'error');
     } finally {
       setSuggestBusy(false);
     }
@@ -252,7 +290,7 @@ export default function SchedulePage() {
       const res = await listVersions(id);
       setVersions(res.versions);
     } catch (e) {
-      setMessage(e instanceof Error ? e.message : 'Could not load version history');
+      notify(e instanceof Error ? e.message : 'Could not load version history', 'error');
     } finally {
       setVersionsBusy(false);
     }
@@ -280,10 +318,10 @@ export default function SchedulePage() {
       setSchedule(restored);
       setVerification({ checked: true, valid: true, violations: [] });
       setViolations([]);
-      setMessage(`Restored version ${version} — saved as new version ${restored.version}.`);
+      notify(`Restored version ${version} — saved as new version ${restored.version}.`, 'success');
       await loadVersions();
     } catch (e) {
-      setMessage(e instanceof Error ? e.message : 'Rollback failed');
+      notify(e instanceof Error ? e.message : 'Rollback failed', 'error');
     }
   }
 
@@ -294,8 +332,7 @@ export default function SchedulePage() {
       .filter((a) => a.source !== 'fixed' && a.faculty_id === target)
       .sort(
         (a, b) =>
-          (order.get(a.day) ?? 0) - (order.get(b.day) ?? 0) ||
-          a.period - b.period,
+          (order.get(a.day) ?? 0) - (order.get(b.day) ?? 0) || a.period - b.period,
       );
   }, [filtered, viewBy, target, dataset]);
 
@@ -320,13 +357,13 @@ export default function SchedulePage() {
     try {
       const res = await verifySchedule(id);
       setVerification({ checked: true, valid: res.valid, violations: res.violations });
-      setMessage(
-        res.valid
-          ? 'Independent verifier: 0 violations — schedule is valid.'
-          : `Independent verifier found ${res.violations.length} violation(s).`,
-      );
+      if (res.valid) {
+        notify('Independent verifier: 0 violations — schedule is valid.', 'success');
+      } else {
+        notify(`Independent verifier found ${res.violations.length} violation(s).`, 'error');
+      }
     } catch (e) {
-      setMessage(e instanceof Error ? e.message : 'Verification failed');
+      notify(e instanceof Error ? e.message : 'Verification failed', 'error');
     } finally {
       setVerifyBusy(false);
     }
@@ -334,12 +371,15 @@ export default function SchedulePage() {
 
   async function handlePublish() {
     if (!id) return;
+    setPublishBusy(true);
     try {
       const tt = await publishSchedule(id);
       setSchedule(tt);
-      setMessage('Published — this timetable is now the live schedule for students.');
+      notify('Published — this timetable is now the live schedule for students.', 'success');
     } catch (e) {
-      setMessage(e instanceof Error ? e.message : 'Publish failed');
+      notify(e instanceof Error ? e.message : 'Publish failed', 'error');
+    } finally {
+      setPublishBusy(false);
     }
   }
 
@@ -348,8 +388,9 @@ export default function SchedulePage() {
     setExportBusy(kind);
     try {
       await downloadExport(id, kind);
+      notify(`Downloaded ${kind === 'xlsx' ? 'Excel workbook' : 'CSV export'}.`, 'success');
     } catch (e) {
-      setMessage(e instanceof Error ? e.message : 'Export failed');
+      notify(e instanceof Error ? e.message : 'Export failed', 'error');
     } finally {
       setExportBusy(null);
     }
@@ -357,97 +398,172 @@ export default function SchedulePage() {
 
   async function handleDelete() {
     if (!id) return;
-    if (!window.confirm('Delete this schedule permanently?')) return;
+    if (!window.confirm(`Delete "${schedule?.name ?? 'this schedule'}" permanently?`)) return;
     try {
       await deleteSchedule(id);
+      notify(`Deleted "${schedule?.name ?? 'schedule'}".`, 'success');
       navigate('/schedules');
     } catch (e) {
-      setMessage(e instanceof Error ? e.message : 'Delete failed');
+      notify(e instanceof Error ? e.message : 'Delete failed', 'error');
     }
   }
 
-  if (loading) return <div className="alert">Loading schedule…</div>;
-  if (error) return <div className="alert alert-error">{error}</div>;
-  if (!schedule || !dataset) return <div className="alert">Schedule not found.</div>;
+  if (loading || datasetLoading) return <ScheduleSkeleton />;
+  if (error) {
+    return (
+      <div className="alert alert-error">
+        <div className="alert-title">
+          <Icon name="alert" size={16} /> {error}
+        </div>
+        <Link to="/schedules" className="btn btn-sm mt-8">
+          <Icon name="arrowLeft" size={14} /> Back to schedules
+        </Link>
+      </div>
+    );
+  }
+  if (!schedule || !dataset) {
+    return (
+      <div className="alert alert-error">
+        <div className="alert-title">
+          <Icon name="alert" size={16} /> {datasetError ?? 'Schedule not found.'}
+        </div>
+        <Link to="/schedules" className="btn btn-sm mt-8">
+          <Icon name="arrowLeft" size={14} /> Back to schedules
+        </Link>
+      </div>
+    );
+  }
 
   const status = statusInfo(schedule.status);
+  const isPublished = schedule.status === 'published';
+  const targetLabel =
+    viewBy === 'faculty'
+      ? 'Faculty member'
+      : viewBy === 'room'
+        ? 'Room'
+        : viewBy === 'basket'
+          ? 'Elective basket'
+          : 'Division';
 
   return (
     <div className="stack">
-      <div className="sched-head">
-        <div className="sched-title">
-          <Link to="/schedules" className="muted" style={{ fontSize: '0.85rem' }}>
-            ← All schedules
-          </Link>
-          <h1>{schedule.name}</h1>
-          <div className="row">
-            <span className="badge badge-purple">{profileTitle(schedule.profile)}</span>
-            <span className={`badge ${status.cls}`}>{status.label}</span>
-            <span className="badge">v{schedule.version}</span>
-            {schedule.metrics && (
-              <span className="badge badge-blue">score {schedule.metrics.score}</span>
-            )}
-            <span className="faint mono">{schedule.id}</span>
+      <div className="sched-hero">
+        <div className="sched-head">
+          <div className="sched-title">
+            <Link to="/schedules" className="breadcrumb">
+              <Icon name="arrowLeft" size={14} /> All schedules
+            </Link>
+            <h1>{schedule.name}</h1>
+            <div className="sched-meta">
+              <span className="badge badge-purple">
+                <Icon name="target" size={12} /> {profileTitle(schedule.profile)}
+              </span>
+              <span className={`badge ${status.cls}`}>{status.label}</span>
+              <span className="badge">v{schedule.version}</span>
+              {schedule.metrics && (
+                <span className="badge badge-blue">
+                  <Icon name="trendingUp" size={12} /> score {schedule.metrics.score}
+                </span>
+              )}
+              <span className="faint mono sched-id">{schedule.id}</span>
+            </div>
           </div>
-        </div>
-        <div className="sched-actions">
-          <button className="btn btn-sm" onClick={handleVerify} disabled={verifyBusy}>
-            {verifyBusy ? 'Verifying…' : 'Verify now'}
-          </button>
-          <button
-            className="btn btn-primary btn-sm"
-            onClick={handlePublish}
-            disabled={schedule.status === 'published'}
-          >
-            {schedule.status === 'published' ? 'Published ✓' : 'Publish'}
-          </button>
-          <button className="btn btn-sm" onClick={toggleHistory} disabled={versionsBusy}>
-            {versions !== null ? 'Hide history' : 'History'}
-          </button>
-          <button className="btn btn-sm" onClick={() => window.print()}>
-            Print / PDF
-          </button>
-          <button
-            className="btn btn-sm"
-            onClick={() => handleExport('xlsx')}
-            disabled={exportBusy !== null}
-          >
-            {exportBusy === 'xlsx' ? 'Exporting…' : 'Export Excel'}
-          </button>
-          <button
-            className="btn btn-sm"
-            onClick={() => handleExport('csv')}
-            disabled={exportBusy !== null}
-          >
-            {exportBusy === 'csv' ? 'Exporting…' : 'CSV'}
-          </button>
-          <button className="btn btn-danger btn-sm" onClick={handleDelete}>
-            Delete
-          </button>
+          <div className="sched-actions">
+            <button
+              type="button"
+              className="btn btn-primary btn-sm"
+              onClick={handlePublish}
+              disabled={isPublished || publishBusy}
+            >
+              <Icon name={isPublished ? 'check' : 'play'} size={14} />
+              {isPublished ? 'Published' : publishBusy ? 'Publishing…' : 'Publish'}
+            </button>
+            <button type="button" className="btn btn-sm" onClick={handleVerify} disabled={verifyBusy}>
+              <Icon name="shield" size={14} />
+              {verifyBusy ? 'Verifying…' : 'Verify'}
+            </button>
+            <button
+              type="button"
+              className="btn btn-sm"
+              onClick={toggleHistory}
+              disabled={versionsBusy}
+              aria-expanded={versions !== null}
+            >
+              <Icon name="history" size={14} />
+              {versions !== null ? 'Hide history' : versionsBusy ? 'Loading…' : 'History'}
+            </button>
+            <button type="button" className="btn btn-sm" onClick={() => window.print()}>
+              <Icon name="printer" size={14} /> Print / PDF
+            </button>
+            <button
+              type="button"
+              className="btn btn-sm"
+              onClick={() => handleExport('xlsx')}
+              disabled={exportBusy !== null}
+              title="Download Excel workbook with all sheets"
+            >
+              <Icon name="download" size={14} />
+              {exportBusy === 'xlsx' ? 'Exporting…' : 'Excel'}
+            </button>
+            <button
+              type="button"
+              className="btn btn-sm"
+              onClick={() => handleExport('csv')}
+              disabled={exportBusy !== null}
+              title="Download flat CSV of all assignments"
+            >
+              <Icon name="download" size={14} />
+              {exportBusy === 'csv' ? 'Exporting…' : 'CSV'}
+            </button>
+            <button
+              type="button"
+              className="btn btn-danger btn-sm btn-icon"
+              onClick={handleDelete}
+              title="Delete schedule"
+              aria-label="Delete schedule"
+            >
+              <Icon name="trash" size={14} />
+            </button>
+          </div>
         </div>
       </div>
 
       {schedule.metrics && (
         <div className="card">
-          <MetricsGrid metrics={schedule.metrics} />
+          <div className="card-head">
+            <div>
+              <h3>
+                <Icon name="barChart" size={17} /> Quality metrics
+              </h3>
+              <p>Composite score and operational metrics from the latest solve or edit.</p>
+            </div>
+          </div>
+          <div className="mt-16">
+            <MetricsGrid metrics={schedule.metrics} />
+          </div>
         </div>
       )}
 
       {versions !== null && (
         <div className="card">
-          <div className="row" style={{ justifyContent: 'space-between' }}>
-            <h3>Version history</h3>
-            <span className="muted" style={{ fontSize: '0.82rem' }}>
-              Current: v{schedule.version}
-            </span>
+          <div className="card-head">
+            <div>
+              <h3>
+                <Icon name="history" size={17} /> Version history
+              </h3>
+              <p>
+                Every edit snapshots the previous version. Restoring a snapshot creates a new draft
+                version, so nothing is ever lost.
+              </p>
+            </div>
+            <span className="badge badge-blue">Current: v{schedule.version}</span>
           </div>
-          <p>
-            Every edit snapshots the previous version. Restoring a snapshot creates a new draft
-            version, so nothing is ever lost.
-          </p>
           {versions.length === 0 ? (
             <div className="alert mt-16">
-              No previous snapshots yet — edit or move a class to create one.
+              <div className="alert-title">
+                <Icon name="info" size={16} /> No previous snapshots yet
+              </div>
+              Edit or move a class to create one.
             </div>
           ) : (
             <div className="table-wrap mt-16">
@@ -466,8 +582,12 @@ export default function SchedulePage() {
                 <tbody>
                   {versions.map((v) => (
                     <tr key={v.version}>
-                      <td>v{v.version}</td>
-                      <td>{v.name}</td>
+                      <td>
+                        <span className="badge">v{v.version}</span>
+                      </td>
+                      <td>
+                        <b>{v.name}</b>
+                      </td>
                       <td>
                         <span className="badge badge-purple">{profileTitle(v.profile)}</span>
                       </td>
@@ -479,8 +599,12 @@ export default function SchedulePage() {
                       </td>
                       <td className="muted">{formatDate(v.saved_at)}</td>
                       <td>
-                        <button className="btn btn-sm" onClick={() => handleRollback(v.version)}>
-                          Restore
+                        <button
+                          type="button"
+                          className="btn btn-sm"
+                          onClick={() => handleRollback(v.version)}
+                        >
+                          <Icon name="refresh" size={14} /> Restore
                         </button>
                       </td>
                     </tr>
@@ -492,15 +616,11 @@ export default function SchedulePage() {
         </div>
       )}
 
-      {message && (
-        <div className={`alert ${verification.checked && verification.valid && violations.length === 0 ? 'alert-success' : 'alert-warning'}`}>
-          {message}
-        </div>
-      )}
-
       {verification.checked && !verification.valid && verification.violations.length > 0 && (
         <div className="alert alert-error">
-          <b>Verifier violations:</b>
+          <div className="alert-title">
+            <Icon name="shield" size={16} /> Verifier violations
+          </div>
           <ul className="violation-list">
             {verification.violations.map((v, i) => (
               <li key={i}>{v.message}</li>
@@ -511,7 +631,9 @@ export default function SchedulePage() {
 
       {violations.length > 0 && (
         <div className="alert alert-error">
-          <b>Conflicts with this move:</b>
+          <div className="alert-title">
+            <Icon name="alert" size={16} /> Conflicts with this move
+          </div>
           <ul className="violation-list">
             {violations.map((v, i) => (
               <li key={i}>{v.message}</li>
@@ -522,20 +644,27 @@ export default function SchedulePage() {
 
       <div className="card">
         <div className="tt-toolbar">
-          <div className="row">
-            <div className="segmented">
-              {(['division', 'faculty', 'room', 'basket'] as ViewBy[]).map((v) => (
+          <div className="tt-toolbar-left">
+            <div className="segmented" role="group" aria-label="View timetable by">
+              {VIEW_OPTIONS.map((v) => (
                 <button
-                  key={v}
-                  className={viewBy === v ? 'active' : ''}
-                  onClick={() => setViewBy(v)}
+                  key={v.id}
+                  type="button"
+                  aria-pressed={viewBy === v.id}
+                  className={viewBy === v.id ? 'active' : ''}
+                  onClick={() => setViewBy(v.id)}
                 >
-                  {v[0].toUpperCase() + v.slice(1)}
+                  {v.label}
                 </button>
               ))}
             </div>
-            <label className="field">
-              <select value={target} onChange={(e) => setTarget(e.target.value)}>
+            <label className="field toolbar-field">
+              <span className="sr-only">{targetLabel}</span>
+              <select
+                value={target}
+                onChange={(e) => setTarget(e.target.value)}
+                aria-label={targetLabel}
+              >
                 {options.map((o) => (
                   <option key={o.id} value={o.id}>
                     {o.label}
@@ -543,9 +672,16 @@ export default function SchedulePage() {
                 ))}
               </select>
             </label>
+            <span className="tt-view-meta">
+              <Icon name="layers" size={14} />
+              {filtered.length} session{filtered.length === 1 ? '' : 's'} in view
+              {selectedOption && viewBy === 'division' ? (
+                <span className="faint"> · includes elective baskets</span>
+              ) : null}
+            </span>
           </div>
           <label
-            className="checkbox"
+            className="switch"
             title="Pin the moved class and let CP-SAT rebuild the rest of the timetable around it"
           >
             <input
@@ -553,31 +689,47 @@ export default function SchedulePage() {
               checked={resolve}
               onChange={(e) => setResolve(e.target.checked)}
             />
-            Re-solve with CP-SAT around the move
+            <span className="switch-track">
+              <span className="switch-thumb" />
+            </span>
+            <span className="switch-copy">
+              <b>Re-solve around move</b>
+              <span>Pin the move, rebuild the rest with CP-SAT</span>
+            </span>
           </label>
         </div>
 
         {busy && (
-          <div className="alert alert-warning mb-16">
-            <span className="spinner" style={{ display: 'inline-block', verticalAlign: -4 }} />{' '}
-            {resolve ? 'Re-solving around your move…' : 'Checking move…'}
+          <div className="alert alert-warning mb-16 tt-busy">
+            <span className="spinner" aria-hidden />{' '}
+            <span>
+              {resolve
+                ? 'Re-solving around your move with CP-SAT…'
+                : 'Validating move and checking conflicts…'}
+            </span>
           </div>
         )}
 
-        {suggestBusy && <div className="alert mb-16">Finding valid slots…</div>}
+        {suggestBusy && (
+          <div className="alert mb-16 tt-busy">
+            <span className="spinner" aria-hidden />{' '}
+            <span>Finding every valid slot for this class…</span>
+          </div>
+        )}
 
         {suggest && (
-          <div className="alert alert-success mb-16">
-            <div className="row" style={{ justifyContent: 'space-between' }}>
-              <span>
-                <b>{suggest.selected.subject}</b> — {suggest.slots.size} valid slot
-                {suggest.slots.size === 1 ? '' : 's'} highlighted in green. Click one to move it
-                there.
-              </span>
-              <button className="btn btn-sm" onClick={() => setSuggest(null)}>
-                Cancel
-              </button>
-            </div>
+          <div className="alert alert-success mb-16 suggest-banner">
+            <span className="suggest-icon">
+              <Icon name="target" size={17} />
+            </span>
+            <span className="suggest-copy">
+              <b>{suggest.selected.subject}</b> — {suggest.slots.size} valid placement
+              {suggest.slots.size === 1 ? '' : 's'} found — free slots are highlighted in green.
+              Click one to move it there.
+            </span>
+            <button type="button" className="btn btn-sm" onClick={() => setSuggest(null)}>
+              Cancel
+            </button>
           </div>
         )}
 
@@ -594,28 +746,54 @@ export default function SchedulePage() {
         />
 
         <div className="legend">
-          <span><span className="dot dot-lecture" />Lecture</span>
-          <span><span className="dot dot-lab" />Lab (2 periods)</span>
-          <span><span className="dot dot-elective" />NEP elective basket</span>
-          <span><span className="dot dot-fixed" />Fixed class</span>
+          <span>
+            <span className="dot dot-lecture" />
+            Lecture
+          </span>
+          <span>
+            <span className="dot dot-lab" />
+            Lab (2 periods)
+          </span>
+          <span>
+            <span className="dot dot-elective" />
+            NEP elective basket
+          </span>
+          <span>
+            <span className="dot dot-fixed" />
+            Fixed class
+          </span>
         </div>
-        <p className="faint mt-8" style={{ fontSize: '0.8rem' }}>
-          Drag any class onto an empty slot, or click a class to highlight every valid slot in green
-          and click one to move it there. Every move is validated by the independent verifier;
-          enable “Re-solve” to pin the moved class and let CP-SAT rebuild everything else around it.
-          Elective baskets move as a group.
-        </p>
+        <div className="tt-help">
+          <Icon name="info" size={16} />
+          <span>
+            Drag any class onto an empty slot, or click a class to highlight every valid slot in
+            green and click one to move it there. Every move is validated by the independent
+            verifier; enable “Re-solve” to pin the moved class and let CP-SAT rebuild everything
+            else around it. Elective baskets move as a group; fixed classes stay locked.
+          </span>
+        </div>
       </div>
 
       {viewBy === 'faculty' && target && (
         <div className="card">
-          <h3>Substitute suggestions</h3>
-          <p>
-            If this faculty member takes leave, pick a class to see qualified colleagues who are
-            free at that exact time and within their load limits.
-          </p>
+          <div className="card-head">
+            <div>
+              <h3>
+                <Icon name="users" size={17} /> Substitute suggestions
+              </h3>
+              <p>
+                If this faculty member takes leave, pick a class to see qualified colleagues who
+                are free at that exact time and within their load limits.
+              </p>
+            </div>
+          </div>
           {facultyClasses.length === 0 ? (
-            <div className="alert mt-16">This faculty member has no classes in the timetable.</div>
+            <div className="alert mt-16">
+              <div className="alert-title">
+                <Icon name="info" size={16} /> No classes in the timetable
+              </div>
+              This faculty member has no classes in the timetable.
+            </div>
           ) : (
             <div className="table-wrap mt-16">
               <table className="data">
@@ -637,16 +815,18 @@ export default function SchedulePage() {
                         {a.duration > 1 ? `–${a.period + a.duration - 1}` : ''}
                       </td>
                       <td>
-                        {a.subject}
+                        <b>{a.subject}</b>
                         {a.batch ? ` · Batch ${a.batch}` : ''}
                       </td>
                       <td>{kindLabel(a.kind)}</td>
                       <td>
                         <button
+                          type="button"
                           className="btn btn-sm"
                           disabled={subsFor === a.id}
                           onClick={() => findSubstitutes(a)}
                         >
+                          <Icon name="user" size={14} />
                           {subsFor === a.id ? 'Searching…' : 'Find substitute'}
                         </button>
                       </td>
@@ -657,17 +837,28 @@ export default function SchedulePage() {
             </div>
           )}
 
-          {subsError && <div className="alert alert-error mt-16">{subsError}</div>}
+          {subsError && (
+            <div className="alert alert-error mt-16">
+              <div className="alert-title">
+                <Icon name="alert" size={16} /> {subsError}
+              </div>
+            </div>
+          )}
 
           {subsResult && (
             <div className="mt-16">
-              <div className="alert alert-success">
-                <b>Substitutes for {subsResult.subject}</b> — {subsResult.day} period{' '}
-                {subsResult.period} (currently {subsResult.faculty_name})
+              <div className="alert alert-success alert-inline">
+                <Icon name="user" size={17} />
+                <span>
+                  <b>Substitutes for {subsResult.subject}</b> — {subsResult.day} period{' '}
+                  {subsResult.period} (currently {subsResult.faculty_name})
+                </span>
               </div>
               {subsResult.candidates.length === 0 ? (
                 <div className="alert alert-warning mt-8">
-                  No qualified colleague is free at this slot.
+                  <div className="alert-title">
+                    <Icon name="alert" size={16} /> No qualified colleague is free at this slot.
+                  </div>
                 </div>
               ) : (
                 <div className="table-wrap mt-8">
