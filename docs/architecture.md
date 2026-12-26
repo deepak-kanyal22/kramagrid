@@ -180,18 +180,21 @@ highlight legal cells in green and by the tests to generate valid moves.
 
 - `resolve: false` — mutate a copy of the assignments and run the verifier. Valid → save as new
   version (old version snapshotted). Invalid → return violations, schedule unchanged.
-- `resolve: true` (core sessions) — pin the moved session at the requested time and room, re-solve
-  with CP-SAT (profile preserved), verify, save as a new version.
+- `resolve: true` (core sessions) — pin the moved session at the requested time and room (or let
+  the server pick the first eligible room when the request omits it), re-solve with CP-SAT
+  (profile, name and publication status preserved), verify, save as a new version. Verified
+  validate-mode edits also keep the timetable's existing draft/published status, so editing a live
+  timetable never unpublishes it.
 
 ### Version history and storage (`storage.py`)
 
 `schedules` holds the live timetable plus an internal `dataset_json` snapshot;
 `schedule_versions` holds immutable snapshots keyed by `(schedule_id, version)`, including the
 matching dataset snapshot. Every `save_schedule` call first snapshots the previous row if absent.
-`restore_version` snapshots the current row, then copies the old content back as a new draft
-version (`version = current + 1`), so no state is ever lost. Publishing and rollback verify the
-target timetable against its own snapshot before changing stored state. Deleting a schedule
-removes its versions too.
+`restore_version` snapshots the current row, then copies the old content back as a new version
+(`version = current + 1`) while keeping the current draft/published state, so no state is ever
+lost and a live timetable stays live. Publishing and rollback verify the target timetable against
+its own snapshot before changing stored state. Deleting a schedule removes its versions too.
 
 SQLite opens in WAL mode with a 5-second busy timeout and a schema version (`user_version = 2`,
 with migration for older databases). Generation saves all variants in one transaction. Snapshot

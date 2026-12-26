@@ -24,6 +24,9 @@ def test_fallback_rules():
     assert _spa_fallback_allowed("assets/nope.js") is False
     assert _spa_fallback_allowed("assets/nope") is False
     assert _spa_fallback_allowed("favicon.ico") is False
+    assert _spa_fallback_allowed("docs") is False
+    assert _spa_fallback_allowed("redoc") is False
+    assert _spa_fallback_allowed("openapi.json") is False
     assert _spa_fallback_allowed("") is False
 
 

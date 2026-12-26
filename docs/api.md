@@ -274,9 +274,13 @@ Fixed classes return an empty placement list.
 }
 ```
 
+- `room_id` — optional. When omitted, the server tries every eligible room (preferring the
+  current one) and saves the first placement that passes the verifier, all in one request.
 - `resolve: false` — validate the edit; if valid, saved as a new version with the previous state
-  snapshotted.
-- `resolve: true` — pin the moved core session and re-solve the rest with CP-SAT.
+  snapshotted. The timetable keeps its current `status` (a published timetable stays live), so
+  `draft`/`published` never flips on edit.
+- `resolve: true` — pin the moved core session and re-solve the rest with CP-SAT (schedule name
+  and publication status are preserved).
 
 Response:
 
@@ -303,9 +307,10 @@ older snapshots beyond `KRAMAGRID_VERSION_RETENTION` (default 20) are pruned aut
 
 ### `POST /api/schedules/{id}/rollback/{version}`
 
-Restores a snapshot as a new draft version (`version = current + 1`) after verifying the snapshot
-against its own dataset snapshot. Returns the updated `Timetable`. `404` if the version does not
-exist; `422` if the restored timetable is invalid.
+Restores a snapshot as a new version (`version = current + 1`) after verifying the snapshot
+against its own dataset snapshot, keeping the timetable's current `status` (draft stays draft,
+published stays live). Returns the updated `Timetable`. `404` if the version does not exist; `422`
+if the restored timetable is invalid.
 
 ## Substitutes
 

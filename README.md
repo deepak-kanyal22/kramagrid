@@ -91,7 +91,7 @@ NEP-2020-aligned timetable platform. KramaGrid addresses both with one product.
 - **Substitute suggestions** — pick any class on a faculty timetable to see qualified, free
   colleagues who can cover it.
 - **Version history** — every edit snapshots the previous version; restore any snapshot from the
-  history panel.
+  history panel. Restoring or editing a published timetable keeps it live.
 - **Student view** — mobile-first timetable with day chips and class counts, day cards with time,
   faculty and room details, elective option cards and a clear draft-preview notice.
 - **Publish & exports** — one live timetable; Excel workbook (division sheets, faculty loads, all
@@ -131,7 +131,7 @@ Dataset  ──▶  Feasibility pre-check  ──▶  Greedy warm start  ──�
 | Storage | SQLite (WAL, dataset snapshots, retention + maintenance) |
 | Exports | openpyxl (Excel), CSV, print CSS |
 | Frontend | React 18, TypeScript, Vite, React Router |
-| Tests | pytest + FastAPI TestClient (166 tests, including security and deployment regressions) |
+| Tests | pytest + FastAPI TestClient (177 tests, including security and deployment regressions) |
 
 ## Architecture
 
@@ -320,8 +320,8 @@ for tt in solve_variants(ds, time_limit=2.0):
 | GET | `/api/schedules/{id}/where-can-this-go/{assignment}` | All valid placements for one class |
 | GET | `/api/schedules/{id}/substitutes?faculty_id=&day=&period=` | Free qualified substitutes |
 | GET | `/api/schedules/{id}/versions` | Retained version snapshots (newest first) |
-| POST | `/api/schedules/{id}/rollback/{version}` | Restore a verified snapshot as a new draft version |
-| POST | `/api/schedules/{id}/move` | Validate a move or `resolve: true` to re-solve around it |
+| POST | `/api/schedules/{id}/rollback/{version}` | Restore a verified snapshot as a new version (keeps draft/published state) |
+| POST | `/api/schedules/{id}/move` | Validate a move (auto-picks a valid room when `room_id` is omitted) or `resolve: true` to re-solve around it |
 | POST | `/api/maintenance/storage` | Prune snapshots, check integrity, checkpoint/VACUUM SQLite |
 | GET | `/api/schedules/{id}/export.xlsx` | Excel workbook |
 | GET | `/api/schedules/{id}/export.csv` | CSV export |
@@ -365,7 +365,7 @@ The seeded sample college (`backend/data/seed_college.json`, regenerable with
 
 ```bash
 cd backend
-.venv/bin/pytest -q        # 166 tests: solver, verifier, scorer, exports, API, storage, security, deployment
+.venv/bin/pytest -q        # 177 tests: solver, verifier, scorer, exports, API, storage, security, deployment
 ```
 
 The suite covers:
@@ -380,11 +380,13 @@ The suite covers:
 - **scorer** — gap counting, lunch semantics, consecutive breaches, metric bounds
 - **exports** — workbook structure, sheets, concurrent lab rows, CSV format
 - **API** — generation → view → edit → resolve → publish → export, student published-only view,
-  dataset snapshots and verified rollback, atomic generation failure handling
+  dataset snapshots and verified rollback, auto-room moves, preserved names and publication state,
+  atomic generation failure handling
 - **storage** — snapshots, restore, delete, retention pruning, orphan cleanup, WAL/integrity/VACUUM
   maintenance and maintenance CLI
 - **security** — API token, optional Basic Auth, rate limits, body-size limits, headers, CORS
-- **deployment** — Dockerfile/Compose hardening, healthcheck, ignored secrets/runtime state
+- **deployment** — Dockerfile/Compose hardening, healthcheck, ignored secrets/runtime state, SPA
+  fallback (client routes serve the app; missing API paths and assets return real 404s)
 
 Frontend production build is type-checked with `npm run build` (`tsc --noEmit && vite build`).
 

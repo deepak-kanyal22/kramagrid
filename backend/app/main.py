@@ -30,6 +30,8 @@ def _spa_fallback_allowed(path: str) -> bool:
         return False
     if normalized == "assets" or normalized.startswith("assets/"):
         return False
+    if normalized in {"docs", "redoc", "openapi.json"}:
+        return False
     return "." not in normalized.rsplit("/", 1)[-1]
 
 
@@ -84,7 +86,10 @@ def create_app() -> FastAPI:
 
     @app.get("/api")
     def api_root() -> dict:
-        return {"name": "KramaGrid", "docs": "/docs", "health": "/api/health"}
+        root = {"name": "KramaGrid", "health": "/api/health"}
+        if not docs_off:
+            root["docs"] = "/docs"
+        return root
 
     # Serve the built frontend when available (production build via `npm run build`)
     _FRONTEND_DIST = Path(__file__).resolve().parent.parent.parent / "frontend" / "dist"

@@ -53,10 +53,11 @@ explains exactly how many periods to remove. (A structurally malformed `PUT /api
 
 Open **Generate** → *Generate 3 variants* (2 s per variant, ~7 s total).
 
-- Cards appear: **Balanced**, **Student-Comfort** (best score, 0 gaps, 0 late periods) and
-  **Utilization-Focused** (5 rooms, ~59% used-room utilization).
-- Point at the comparison table: same dataset, three different trade-offs. "The admin picks the
-  timetable that fits their priorities."
+- Cards are ranked by composite score with a **Best score** badge: **Balanced**,
+  **Student-Comfort** (best score, 0 gaps, 0 late periods) and **Utilization-Focused** (5 rooms,
+  ~59% used-room utilization).
+- Point at the comparison table: same dataset, three different trade-offs, and the best value in
+  each metric row is highlighted. "The admin picks the timetable that fits their priorities."
 - Say: "Each variant is solved with Google OR-Tools CP-SAT, warm-started with a fast greedy
   heuristic, and checked by an independent verifier — zero violations before it is even shown."
 
@@ -67,17 +68,19 @@ Click **Open timetable** on the best variant.
 - Show the week grid: colour-coded lectures, 2-period labs spanning two slots, the amber elective
   basket cell listing both options, fixed classes, lunch row.
 - Switch filters: **Division CSE-3A → Faculty Dr. Anil Sharma → Room C-101 → Basket MDC-1**.
-- Click **Verify now** → "Independent verifier: 0 violations — schedule is valid."
+- Click **Verify** → "Independent verifier: 0 violations — schedule is valid."
 
 ### 5. Edit like a HOD (60 s)
 
 - Click any lecture block → *"Where can this go?"* — valid slots highlight in green with ✓.
-- Click a green slot → moved, saved as version 2, verifier confirms valid.
+- Click a green slot → moved, saved as version 2, verifier confirms valid. If several rooms fit
+  that slot, a room chooser appears in the green banner before the move is sent.
 - Drag another class onto a bad slot → conflicts listed in red with names and periods; the stored
-  schedule is untouched.
-- Tick **Re-solve with CP-SAT around the move**, drag a lecture to a valid slot → CP-SAT pins the
-  lecture and rebuilds everything else around it.
-- Open **History** → show version 1 snapshot → **Restore** → version 3 created as a draft.
+  schedule is untouched. A valid drag lets the server pick a free eligible room in one request.
+- Switch on **Re-solve around move**, drag a lecture to a valid slot → CP-SAT pins the lecture
+  and rebuilds everything else around it.
+- Click **History** → show version 1 snapshot → **Restore** → confirm → saved as a new version
+  (a published timetable stays published through edits and restores).
 
 ### 6. Faculty leave & substitutes (30 s)
 
@@ -87,17 +90,18 @@ Click **Open timetable** on the best variant.
 
 ### 7. Publish & export (30 s)
 
-- **Publish** → badge turns green; only one timetable is live.
-- Open **Student** (or resize to 390 px) → phone view for CSE-3A with day cards and elective
-  options.
-- Back on the timetable: **Export Excel** (division sheets + faculty loads), **CSV**, **Print/PDF**
+- **Publish** → badge turns green; only one timetable is live. Editing or restoring a published
+  timetable keeps it live for students.
+- Open **Student** (or resize to 390 px) → phone view for CSE-3A with **All days** and per-day
+  chips showing class counts, day cards, and elective option cards.
+- Back on the timetable: **Excel** (division sheets + faculty loads), **CSV**, **Print / PDF**
   (A4 landscape sheet).
 
 ### 8. Close (20 s)
 
 - "Hard constraints guaranteed by CP-SAT, verified by an independent checker; soft metrics scored
   transparently; editing and rollback are versioned; exports ready for notice boards and ERP."
-- Mention test suite: **166 backend tests** including adversarial verifier tests, security
+- Mention test suite: **177 backend tests** including adversarial verifier tests, security
   regression tests, storage/retention maintenance and deployment checks.
 
 ## Technical Q&A cheat sheet

@@ -91,6 +91,20 @@ def test_docs_csp_allows_cdn_assets(isolated_db):
     assert "https://cdn.jsdelivr.net" in r.headers["content-security-policy"]
 
 
+def test_api_root_advertises_docs_when_enabled(isolated_db):
+    client = TestClient(create_app())
+    assert client.get("/api").json()["docs"] == "/docs"
+
+
+def test_api_root_hides_docs_when_disabled(isolated_db, monkeypatch):
+    monkeypatch.setenv("KRAMAGRID_DISABLE_DOCS", "1")
+    client = TestClient(create_app())
+    root = client.get("/api").json()
+    assert "docs" not in root
+    assert root["health"] == "/api/health"
+    assert client.get("/docs").status_code == 404
+
+
 def test_hsts_can_be_enabled(monkeypatch):
     monkeypatch.setenv("KRAMAGRID_ENABLE_HSTS", "1")
     client = TestClient(create_app())
